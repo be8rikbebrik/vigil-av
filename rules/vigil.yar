@@ -77,3 +77,43 @@ rule Vigil_HTA_Network_Shell {
     condition:
         all of them
 }
+
+rule Vigil_Shortcut_Remote_Executable {
+    strings:
+        $shortcut = "[InternetShortcut]" nocase ascii wide
+        $url = /URL[ \t]*=[ \t]*file:\/\/[^\r\n]{1,256}\.(exe|scr|cmd|vbs|js|msi)([ \r\n]|$)/ nocase ascii wide
+    condition:
+        filesize < 128KB and all of them
+}
+
+rule Vigil_HTML_Offline_Credential_Form {
+    strings:
+        $html = "<html" nocase
+        $password = /type[ \t]*=[ \t]*["']?password/ nocase
+        $send = /action[ \t]*=[ \t]*["']https?:\/\// nocase
+        $data = "data:text/html;base64," nocase
+        $claim1 = "session has expired" nocase
+        $claim2 = "verify your account" nocase
+        $claim3 = "sign in to view" nocase
+    condition:
+        filesize < 4MB and $html and $password and $send and ($data or any of ($claim*))
+}
+
+rule Vigil_PDF_Embedded_Program {
+    strings:
+        $pdf = "%PDF-"
+        $attach = "/EmbeddedFile"
+        $program = /\/(F|UF)[ \t]*\([^\r\n)]{1,100}\.(exe|scr|vbs|cmd|js|hta)\)/ nocase
+    condition:
+        $pdf at 0 and $attach and $program
+}
+
+rule Vigil_Office_Remote_OLE {
+    strings:
+        $xml = "schemas.openxmlformats.org" nocase
+        $obj = "/oleObject" nocase
+        $remote = /Target[ \t]*=[ \t]*["']https?:\/\// nocase
+        $ext = /TargetMode[ \t]*=[ \t]*["']External["']/ nocase
+    condition:
+        filesize < 2MB and all of them
+}

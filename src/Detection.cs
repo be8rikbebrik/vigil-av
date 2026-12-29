@@ -15,6 +15,7 @@ namespace Vigil
     {
         const string Dll = "yara_x_capi.dll";
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void Match(IntPtr rule, IntPtr context);
+        [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
         [DllImport(Dll)] static extern int yrx_compiler_create(uint flags, out IntPtr compiler);
         [DllImport(Dll)] static extern int yrx_compiler_add_source(IntPtr compiler, byte[] src);
         [DllImport(Dll)] static extern IntPtr yrx_compiler_build(IntPtr compiler);
@@ -36,13 +37,14 @@ namespace Vigil
         {
             if (error != 0) throw new InvalidOperationException("YARA-X: " + Marshal.PtrToStringAnsi(yrx_last_error()));
         }
-        public Yara(string root)
+        public Yara(string root,string shipped)
         {
             onMatch = OnMatch;
             IntPtr compiler;
             Check(yrx_compiler_create(32, out compiler)); // disable include directives
             try {
-                foreach (string file in Directory.GetFiles(root,"*.yar").OrderBy(x=>x)) {
+                Check(yrx_compiler_add_source(compiler, Encoding.UTF8.GetBytes(shipped + "\0")));
+                if (root!=null) foreach (string file in Directory.GetFiles(root,"*.yar").OrderBy(x=>x)) {
                     string text = File.ReadAllText(file,Encoding.UTF8);
                     if (text.Contains('\0')) throw new InvalidDataException("NUL in rule file");
                     Check(yrx_compiler_add_source(compiler, Encoding.UTF8.GetBytes(text + "\0")));
@@ -80,31 +82,34 @@ namespace Vigil
     internal sealed class Detection : IDisposable
     {
         public static string DirectoryPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"rules");
-        readonly HashSet<string> malicious = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        readonly HashSet<string> vulnerable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly Catalog catalog;
         readonly Yara yara;
         readonly HashSet<string> custom = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly SHA256 sha = SHA256.Create();
-        readonly Report report;
+        Report report;
         readonly CancellationToken token;
         public Detection(Report r,CancellationToken cancel)
         {
             report=r; token=cancel;
-            foreach (var name in new[]{"samples_malicious.sha256","samples_vulnerable.sha256","local.sha256"}) {
-                var file=Path.Combine(DirectoryPath,name);
-                if (name=="local.sha256" && !File.Exists(file)) continue;
-                var db=name=="samples_vulnerable.sha256" ? vulnerable : name=="local.sha256" ? custom : malicious;
-                foreach(string raw in File.ReadLines(file)) {
-                    string line=raw.Trim();
-                    if (line.Length==0 || line.StartsWith("#")) continue;
-                    if (line.Length!=64 || !line.All(Uri.IsHexDigit)) throw new InvalidDataException("Ошибочная строка в " + name);
-                    db.Add(line);
-                }
-                if (db!=custom && db.Count == 0) throw new InvalidDataException("База хешей пуста: " + name);
+            catalog=Catalog.Current();
+            var file=Path.Combine(DirectoryPath,"local.sha256");
+            if(File.Exists(file)) foreach(string raw in File.ReadLines(file)) {
+                string line=raw.Trim();
+                if(line.Length==0 || line.StartsWith("#")) continue;
+                if(!Storage.IsHash(line)) throw new InvalidDataException("Ошибочная строка в local.sha256");
+                custom.Add(line);
             }
-            yara=new Yara(DirectoryPath);
-            r.rules=yara.Count; r.known=malicious.Count; r.vulnerable=vulnerable.Count; r.custom=custom.Count;
-            r.hashes=r.known+r.vulnerable+r.custom;
+            yara=new Yara(DirectoryPath,catalog.source);
+            Bind(r);
+        }
+        public long Revision { get {return catalog.revision;} }
+        internal void Bind(Report r)
+        {
+            report=r;
+            r.rules=yara.Count; r.known=catalog.known; r.vulnerable=catalog.vulnerable; r.custom=custom.Count;
+            r.ember=catalog.ember; r.eset=catalog.eset; r.revision=catalog.revision;
+            r.trees=catalog.risk.TreeCount;
+            r.hashes=catalog.entries.Count+custom.Count(d=>!catalog.entries.ContainsKey(d));
         }
         public void Dispose() { yara.Dispose(); sha.Dispose(); }
 
@@ -112,12 +117,17 @@ namespace Vigil
         {
             string digest=BitConverter.ToString(hash).Replace("-","").ToLowerInvariant();
             if(single) report.hash=digest;
-            if(malicious.Contains(digest))
-                report.Add(path,"threat","Точное совпадение с хешем вредоносного драйвера из LOLDrivers.","LOLDrivers/malicious",digest);
+            MatchKnown(catalog,report,digest,path);
             if(custom.Contains(digest))
                 report.Add(path,"threat","Совпадение с вашим списком local.sha256. Проверьте происхождение записи.","local.sha256",digest);
-            if(vulnerable.Contains(digest))
-                report.Add(path,"warning","Уязвимый драйвер по данным LOLDrivers. Проверьте обновления производителя.","LOLDrivers/vulnerable",digest);
+        }
+        internal static void MatchKnown(Catalog db,Report r,string digest,string path)
+        {
+            Indicator hit;
+            if(!db.entries.TryGetValue(digest,out hit))return;
+            if(hit.Vulnerable) r.Add(path,"warning","Уязвимый драйвер по данным LOLDrivers. Проверьте обновления производителя.","LOLDrivers/vulnerable",digest);
+            else if(hit.source=="LOLDrivers") r.Add(path,"threat","Точное совпадение с хешем вредоносного драйвера из LOLDrivers.","LOLDrivers/malicious",digest);
+            else r.Add(path,"threat","Точное совпадение SHA-256 · "+hit.source+" / "+hit.label+".",hit.source,digest);
         }
 
         public void HashStream(Stream input,string path,bool single)
@@ -200,6 +210,10 @@ namespace Vigil
                 case "Vigil_PDF_Interactive_Embedded": reason="В PDF есть признаки сценария, действия при открытии и запуска либо вложения."; break;
                 case "Vigil_Archive_External_Template": reason="Документ содержит ссылку на внешний шаблон."; break;
                 case "Vigil_HTA_Network_Shell": reason="В HTA обнаружены признаки сетевого обращения и использования оболочки."; break;
+                case "Vigil_Shortcut_Remote_Executable": reason="Интернет-ярлык ссылается на исполняемый файл."; break;
+                case "Vigil_HTML_Offline_Credential_Form": reason="Форма входа запрашивает пароль и указывает внешний адрес отправки."; break;
+                case "Vigil_PDF_Embedded_Program": reason="В PDF есть имя вложения с исполняемым расширением."; break;
+                case "Vigil_Office_Remote_OLE": reason="Документ содержит ссылку на удалённый объект OLE."; break;
                 default: reason="Совпадение с дополнительным правилом."; break;
             }
             return reason+" (YARA-X · "+rule+")";
@@ -207,9 +221,18 @@ namespace Vigil
         void Inspect(byte[] data, int size, string path, bool single, int depth, Budget budget)
         {
             token.ThrowIfCancellationRequested();
-            MatchDigest(sha.ComputeHash(data,0,size),path,single);
+            var hash=sha.ComputeHash(data,0,size);
+            MatchDigest(hash,path,single);
+            var features=PeFeatures.Read(data,size,token);
+            if(features!=null) {
+                double score=catalog.risk.Score(features);
+                report.peCount++;
+                if(single) { report.score=score; report.threshold=catalog.risk.Threshold; }
+                if(score>=catalog.risk.Threshold) report.Add(path,"signal",
+                    "Модель Vigil PE отметила структуру программы. Возможна ошибка, проверьте источник. Это не подтверждение угрозы.","Vigil PE",Storage.Hex(hash));
+            }
             try {
-                foreach (string rule in yara.Scan(data,size)) report.Add(path,"warning",Explain(rule),"YARA-X");
+                foreach (string rule in yara.Scan(data,size)) report.Add(path,"warning",Explain(rule),"YARA-X",Storage.Hex(hash));
             } catch (InvalidOperationException ex) { report.Add(path,"skip",ex.Message,"YARA-X"); }
             report.scanned++; report.bytes+=size;
             if (depth>0) report.members++;

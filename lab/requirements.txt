@@ -1,0 +1,4 @@
+numpy==2.3.5
+lightgbm==4.6.0
+scipy==1.15.3
+orjson==3.10.18

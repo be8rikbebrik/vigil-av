@@ -13,17 +13,27 @@ using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Web.WebView2.Core;
 
 [assembly: AssemblyTitle("Vigil")]
-[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
 namespace Vigil
 {
     internal partial class Window : Form
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h,int a,ref int value,int length);
-        [STAThread] static void Main()
+        [STAThread] static void Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+#if PREVIEW
             Application.Run(new Window());
+#else
+            bool fresh;
+            using(var ready=new EventWaitHandle(false,EventResetMode.AutoReset,GuardClient.Activation,out fresh)){
+                if(!fresh){ready.Set();return;}
+                var win=new Window{guardFirst=args.Length==1 && args[0]=="--guard"};
+                var reg=ThreadPool.RegisterWaitForSingleObject(ready,(o,t)=>win.Dispatch(win.OpenGuard),null,-1,false);
+                try { Application.Run(win); } finally { reg.Unregister(null); }
+            }
+#endif
         }
         readonly WebView2 web=new WebView2();
         readonly JavaScriptSerializer json=new JavaScriptSerializer {MaxJsonLength=16777216};
@@ -32,10 +42,12 @@ namespace Vigil
         List<Report> history=new List<Report>();
         bool storeOK=true, closing, busy;
         CancellationTokenSource cancel;
-        DownloadMonitor monitor;
+#if !PREVIEW
+        bool guardFirst=false;
+#endif
         public Window()
         {
-            Text="Vigil 0.2.0";
+            Text="Vigil 0.3.0";
             Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             StartPosition=FormStartPosition.CenterScreen;
             BackColor=Color.Black;
@@ -52,17 +64,19 @@ namespace Vigil
             DwmSetWindowAttribute(Handle,35,ref black,4);
 #if PREVIEW
             data=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-data");
-            Detection.DirectoryPath=Path.GetFullPath(Path.Combine(data,@"..\..\dist\0.2.0\rules"));
+            Detection.DirectoryPath=Path.GetFullPath(Path.Combine(data,@"..\..\dist\0.3.0\rules"));
             ShowInTaskbar=false;
             StartPosition=FormStartPosition.Manual;
             Location=new Point(-16000,-16000);
 #endif
+            Storage.Home=data;
             Shown+=Initialize;
             FormClosing+=(o,e)=>{
+                if(acting){ Notify("Дождитесь завершения операции."); e.Cancel=true;return; }
                 if (busy && MessageBox.Show(this,"Проверка Vigil прервётся. Выйти?","Vigil",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) { e.Cancel=true; return; }
                 closing=true;
                 if(cancel!=null) cancel.Cancel();
-                if(monitor!=null) monitor.Dispose();
+                guardClock.Stop();
             };
         }
         async void Initialize(object sender,EventArgs args)
@@ -86,7 +100,7 @@ namespace Vigil
                 core.NavigationStarting+=(o,e)=>trace("start: "+e.Uri.Substring(0,Math.Min(45,e.Uri.Length)));
                 core.NavigationCompleted+=async (o,e)=>trace("complete: "+e.IsSuccess+" "+e.WebErrorStatus+" "+await core.ExecuteScriptAsync("JSON.stringify([location.href.slice(0,60),document.title, typeof send, typeof startField])"));
                 core.WebMessageReceived+=(o,e)=>trace("msg: "+e.Source.Substring(0,Math.Min(45,e.Source.Length))+" "+e.WebMessageAsJson);
-                var timeout=new System.Windows.Forms.Timer(){Interval=24000};
+                var timeout=new System.Windows.Forms.Timer(){Interval=52000};
                 timeout.Tick+=delegate { trace("timeout");Environment.Exit(1); };
                 timeout.Start();
 #endif
@@ -125,26 +139,13 @@ namespace Vigil
             if(history.Count>60) history.RemoveRange(60,history.Count-60);
             if(storeOK) try { Journal.Save(Log,history); } catch { storeOK=false; }
             Send("history",history);
-            Send(r.kind=="watch"?"watched":"result",r);
+            Send("result",r);
             if(!storeOK) Notify("Журнал доступен только в этом окне. Не удалось сохранить данные.");
         }
         void Dispatch(Action callback)
         {
             if(closing || IsDisposed) return;
             try { BeginInvoke(callback); } catch(InvalidOperationException) {}
-        }
-        void ToggleWatch()
-        {
-            if(monitor!=null) { monitor.Dispose(); monitor=null; }
-            else {
-                monitor=new DownloadMonitor(DownloadMonitor.Downloads(),
-                    r=>Dispatch(()=>Remember(r)),()=>Dispatch(()=>{
-                        if(monitor!=null) { monitor.Dispose(); monitor=null; }
-                        Send("watch",false);
-                        Notify("Мониторинг прерван. Проверьте загрузки вручную.");
-                    }));
-            }
-            Send("watch",monitor!=null);
         }
         void Start(string kind)
         {
@@ -181,13 +182,19 @@ namespace Vigil
                         await CheckEngine();
 #if PREVIEW
                         await Preview();
+#else
+                        await WatchStatus();
+                        guardClock.Tick+=async (o,t)=>await WatchStatus();
+                        guardClock.Start();
+                        if(guardFirst)OpenGuard();
 #endif
                         return;
 #if PREVIEW
                     default: return;
 #else
                     case "reload": await CheckEngine(); return;
-                    case "watch": ToggleWatch(); return;
+                    case "guard-status": await WatchStatus(); return;
+                    case "vault-list": await VaultStatus(); return;
                     case "cancel": if(cancel!=null) cancel.Cancel(); return;
                     case "export":
                         using(var save=new SaveFileDialog { Filter="Отчёт JSON|*.json",FileName="vigil-report.json",OverwritePrompt=true,AddExtension=true }) {
@@ -197,10 +204,11 @@ namespace Vigil
                             }
                         } return;
                 }
-                if(busy) { Notify("Дождитесь окончания текущей проверки."); return; }
+                if(busy || acting) { Notify("Дождитесь окончания текущей проверки."); return; }
+                if(await Specialized(cmd))return;
                 switch(cmd) {
                     case "quick":
-                        var folders=new[]{DownloadMonitor.Downloads(),
+                        var folders=new[]{GuardClient.Downloads(),
                             Environment.GetFolderPath(Environment.SpecialFolder.Startup),
                             Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup)}
                             .Where(x=>!String.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();

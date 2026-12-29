@@ -29,6 +29,7 @@ static class Tests
     {
         string temp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"VigilTest-"+Guid.NewGuid().ToString("N"))).FullName;
         try {
+            Storage.Home=Path.Combine(temp,"profile");
             string root=Directory.CreateDirectory(Path.Combine(temp,"rules")).FullName;
             foreach(string src in Directory.GetFiles(args[0])) File.Copy(src,Path.Combine(root,Path.GetFileName(src)));
             Detection.DirectoryPath=root;
@@ -94,14 +95,48 @@ static class Tests
             Scanner.ReadError(sample,225,report);
             Scanner.ReadError(sample,226,report);
             Check(report.threats==0 && report.skipped==2 && report.details.All(f=>f.source=="io"),"System read blocks do not become local detections");
-            var vuln=Path.Combine(root,"samples_vulnerable.sha256");
-            File.AppendAllText(vuln,Environment.NewLine+r.hash);
-            var review=Scan(sample);
+            var db=Catalog.Current();
+            var review=new Report();
+            var vulnerable=db.entries.First(x=>x.Value.Vulnerable);
+            Detection.MatchKnown(db,review,vulnerable.Key,sample);
             Check(review.threats==0 && review.warnings==1 && review.details[0].source=="LOLDrivers/vulnerable","Vulnerable driver list gives a warning only");
-            var bad=Path.Combine(root,"samples_malicious.sha256");
-            File.AppendAllText(bad,Environment.NewLine+r.hash);
-            var known=Scan(sample);
-            Check(known.threats==1 && known.details.Any(x=>x.source=="LOLDrivers/malicious" && x.digest==r.hash),"Malicious driver finding cites its indicator");
+            var known=new Report();
+            var bad=db.entries.First(x=>x.Value.source=="LOLDrivers" && !x.Value.Vulnerable);
+            Detection.MatchKnown(db,known,bad.Key,sample);
+            Check(known.threats==1 && known.details.Any(x=>x.source=="LOLDrivers/malicious" && x.digest==bad.Key),"Malicious driver finding cites its indicator");
+            Check(db.entries.Count>=70000 && db.risk.TreeCount>100 && db.eset>5000 && db.ember>50000,"Signed local catalog is populated");
+            var package=File.ReadAllBytes(Path.Combine(root,"vigil.vdb"));
+            Check(!Catalog.Install(package),"Same revision is idempotent");
+            package[100]^=1;
+            bool rejected=false;
+            try { Catalog.Install(package); } catch(InvalidDataException) { rejected=true; }
+            Check(rejected && Catalog.Current().checksum==db.checksum,"Modified update rejected without replacing the active catalog");
+            string cacheFile=Storage.FileAt("signatures.vdb");
+            Storage.Atomic(cacheFile,package,false);
+            rejected=false;
+            try{Catalog.Current();}catch(InvalidDataException){rejected=true;}
+            Check(rejected,"Corrupt cached update reported without silent downgrade");
+            package[100]^=1;
+            Check(Catalog.Install(package) && Catalog.Current().checksum==db.checksum,"Verified package repairs a damaged cache");
+            Storage.Write("catalog-floor.bin",new { revision=db.revision+1,checksum=new string('a',64)});
+            rejected=false;
+            try{Catalog.Install(package);}catch(InvalidDataException){rejected=true;}
+            Check(rejected,"A trusted but earlier package cannot replace an accepted newer revision");
+            Storage.Write("catalog-floor.bin",new { revision=db.revision,checksum=db.checksum});
+            var binary=Scan(typeof(Tests).Assembly.Location);
+            Check(binary.peCount==1 && binary.score.HasValue && binary.threshold>0,"Runtime PE model");
+            Check(binary.publisher!=null && binary.publisher.status!="valid" && binary.publisher.name==null,"Unsigned file never acquires an attributed signer");
+            var signed=Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(),"csc.exe");
+            var publisher=Scan(signed).publisher;
+            Check(publisher!=null && publisher.status=="valid" && Storage.IsHash(publisher.certificate) &&
+                publisher.name!=null && publisher.historyAvailable,"WinVerifyTrust binds publisher history to the verified signer");
+            var seen=Scan(signed).publisher;
+            Check(seen.files==publisher.files && seen.certificate==publisher.certificate,"Repeated scans do not inflate local reputation");
+            var ledger=Storage.FileAt("publishers.bin");
+            Check(!Encoding.UTF8.GetString(File.ReadAllBytes(ledger)).Contains(publisher.certificate),"Publisher history encrypted for the current Windows profile");
+            var brokenPe=new byte[512]; brokenPe[0]=77; brokenPe[1]=90;
+            Array.Copy(BitConverter.GetBytes(int.MaxValue),0,brokenPe,60,4);
+            Check(PeFeatures.Read(brokenPe,512,CancellationToken.None)==null,"Out-of-bounds PE header rejected");
             report.Add(sample,"threat","test");
             for(int i=0;i<200;i++) report.Add(sample,"skip","test");
             report.Add(sample,"threat","test");
@@ -109,13 +144,10 @@ static class Tests
             var log=Path.Combine(temp,"log.dat");
             Journal.Save(log,new System.Collections.Generic.List<Report>{r});
             Check(Journal.Load(log).First().hash==r.hash && !Encoding.UTF8.GetString(File.ReadAllBytes(log)).Contains(r.hash),"DPAPI history roundtrip");
-            string watch=Directory.CreateDirectory(Path.Combine(temp,"inbox")).FullName;
-            using (var done=new ManualResetEventSlim())
-            using (var w=new DownloadMonitor(watch,res=>{if(res.scanned==1) done.Set();},delegate{})) {
-                File.WriteAllText(Path.Combine(watch,"input.part"),"just a test");
-                File.Move(Path.Combine(watch,"input.part"),Path.Combine(watch,"input.txt"));
-                Check(done.Wait(15000),"Download completion event");
-            }
+            VaultTests.Run(temp,Check);
+            GuardTests.Run(temp,root,Check);
+            File.WriteAllBytes(file,Zip("inner.zip",Zip("test.txt",plain)));
+            Integration.Run(temp,file,Check);
             Console.WriteLine("{0} passed",passes);
             return 0;
         } catch(Exception e) { Console.Error.WriteLine(e); return 1; }

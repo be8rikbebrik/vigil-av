@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $build = Join-Path $PSScriptRoot '.build'
-$out = Join-Path $PSScriptRoot 'dist/0.2.0'
+$out = Join-Path $PSScriptRoot 'dist/0.3.0'
 foreach($dir in @($build,$out,'artifacts')) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
 function Get-PinnedPackage([string]$name,[string]$url,[string]$sha) {
     $file = Join-Path $build "$name.zip"
@@ -18,16 +18,25 @@ function Get-PinnedPackage([string]$name,[string]$url,[string]$sha) {
 $yx=Get-PinnedPackage 'yx' 'https://github.com/VirusTotal/yara-x/releases/download/v1.25.0/yara-x-capi-v1.25.0-x86_64-pc-windows-msvc.zip' '62a4072ffea85875f3df15a7c7dca1a115b4bc4db0fd54896e11bd8efa6881c1'
 Copy-Item "$yx\yara_x_capi.dll" $out -Force
 New-Item -ItemType Directory -Force -Path "$out\rules" | Out-Null
-Copy-Item -LiteralPath 'rules\vigil.yar','rules\samples_malicious.sha256','rules\samples_vulnerable.sha256','rules\LOLDrivers-LICENSE.txt' -Destination "$out\rules" -Force
+Copy-Item -LiteralPath 'db\vigil.vdb','rules\LOLDrivers-LICENSE.txt','docs\ESET-LICENSE.txt' -Destination "$out\rules" -Force
+Copy-Item -LiteralPath 'docs\EMBER-LICENSE.txt' -Destination "$out\rules\EMBER-LICENSE.txt" -Force
 Copy-Item docs\YARA-X-LICENSE.txt $out -Force
+New-Item -ItemType Directory -Force -Path "$out\tools" | Out-Null
+Copy-Item -LiteralPath 'tools\Install-Service.ps1','tools\Remove-Service.ps1' -Destination "$out\tools" -Force
 $common=@('/nologo','/optimize+','/platform:x64','/codepage:65001','/r:System.Web.Extensions.dll','/r:System.Security.dll','/r:System.IO.Compression.dll','src\Engine.cs','src\Detection.cs')
+$common+=@('/resource:db\signer.xml,signer','/resource:db\revision.txt,revision','src\Catalog.cs','src\PeRisk.cs','src\Trust.cs','src\Vault.cs')
+$common+=@('src\ProcessWatch.cs','src\Guard.cs','src\GuardClient.cs','src\Isolation.cs','/r:System.ServiceProcess.dll')
 function Invoke-VigilCompiler {
     & $compiler /utf8output @args @common
     if($LASTEXITCODE -ne 0) { throw "Compiler failed ($LASTEXITCODE)" }
 }
 Invoke-VigilCompiler /target:exe "/out:$out\vigil-cli.exe" src\Cli.cs
+Invoke-VigilCompiler /target:exe "/out:$out\VigilProbe.exe" src\Probe.cs
+Invoke-VigilCompiler /target:winexe "/out:$out\VigilGuard.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /win32manifest:src\app.manifest /win32icon:ui\vigil.ico src\Agent.cs
 if($Test) {
-    Invoke-VigilCompiler /target:exe "/out:$build\tests.exe" src\Monitor.cs tests\Tests.cs
+    Invoke-VigilCompiler /target:exe "/out:$build\tests.exe" tests\Tests.cs tests\VaultTests.cs tests\GuardTests.cs tests\Integration.cs
+    Invoke-VigilCompiler /target:exe "/out:$build\agent-test.exe" /main:AgentHostTest /r:System.Windows.Forms.dll /r:System.Drawing.dll src\Agent.cs tests\AgentHostTest.cs
+    Copy-Item "$out\VigilProbe.exe" $build -Force
     Copy-Item "$out\yara_x_capi.dll" $build -Force
     & "$build\tests.exe" "$out\rules"
     if($LASTEXITCODE -ne 0){ throw "Tests failed" }
@@ -40,10 +49,10 @@ Copy-Item "$wv\LICENSE.txt" "$out\WebView2-LICENSE.txt" -Force
 Copy-Item "$wv\NOTICE.txt" "$out\WebView2-NOTICE.txt" -Force
 Copy-Item ui\fonts\Manrope-LICENSE.txt $out -Force
 $view=Get-Content -Raw -Encoding utf8 -LiteralPath 'ui\index.html'
-foreach ($name in @('style.css','app.js','field.js')) { $view=$view.Replace("{{$name}}",(Get-Content -Raw -Encoding utf8 -LiteralPath "ui\$name")) }
+foreach ($name in @('style.css','workspace.css','app.js','field.js','panes.js')) { $view=$view.Replace("{{$name}}",(Get-Content -Raw -Encoding utf8 -LiteralPath "ui\$name")) }
 foreach ($name in @('latin','cyrillic')) { $view=$view.Replace("{{$name}}",[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PSScriptRoot\ui\fonts\manrope-$name-wght-normal.woff2"))) }
 [IO.File]::WriteAllText("$build\index.html",$view)
-$gui=@('/target:winexe',"/r:$lib\Microsoft.Web.WebView2.Core.dll","/r:$lib\Microsoft.Web.WebView2.WinForms.dll","/resource:$build\index.html,view",'/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/win32manifest:src\app.manifest','/win32icon:ui\vigil.ico','src\Window.cs','src\Monitor.cs')
+$gui=@('/target:winexe',"/r:$lib\Microsoft.Web.WebView2.Core.dll","/r:$lib\Microsoft.Web.WebView2.WinForms.dll","/resource:$build\index.html,view",'/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/win32manifest:src\app.manifest','/win32icon:ui\vigil.ico','src\Window.cs','src\Actions.cs')
 Invoke-VigilCompiler "/out:$out\Vigil.exe" @gui
 if ($Preview) {
     Copy-Item "$out\*.dll" $build -Force

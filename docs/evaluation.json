@@ -1,0 +1,97 @@
+{
+  "breakdown": {
+    "managed applications": {
+      "fn": 9,
+      "fp": 0,
+      "fpr": 0.0,
+      "n": 49,
+      "recall": 0.8125,
+      "tn": 1,
+      "tp": 39
+    },
+    "managed libraries": {
+      "fn": 2,
+      "fp": 0,
+      "fpr": 0.0,
+      "n": 25,
+      "recall": 0.0,
+      "tn": 23,
+      "tp": 0
+    },
+    "native PE": {
+      "fn": 1887,
+      "fp": 2,
+      "fpr": 0.000209,
+      "n": 16372,
+      "recall": 0.721681,
+      "tn": 9590,
+      "tp": 4893
+    }
+  },
+  "development": {
+    "splits": {
+      "Dot_Net": {
+        "fn": 2896,
+        "fp": 15,
+        "fpr": 0.00135,
+        "n": 21884,
+        "recall": 0.73118,
+        "tn": 11096,
+        "tp": 7877
+      },
+      "Win32": {
+        "fn": 2720,
+        "fp": 2,
+        "fpr": 0.000182,
+        "n": 19754,
+        "recall": 0.688787,
+        "tn": 11012,
+        "tp": 6020
+      },
+      "Win64": {
+        "fn": 718,
+        "fp": 3,
+        "fpr": 0.000517,
+        "n": 8748,
+        "recall": 0.755782,
+        "tn": 5805,
+        "tp": 2222
+      }
+    },
+    "test": {
+      "fn": 6334,
+      "fp": 20,
+      "fpr": 0.000716,
+      "n": 50386,
+      "recall": 0.7179,
+      "tn": 27913,
+      "tp": 16119
+    },
+    "threshold": 0.9879881649029891,
+    "train": 411420,
+    "trees": 1050,
+    "validation": {
+      "fn": 11069,
+      "fp": 21,
+      "fpr": 0.000524,
+      "n": 76338,
+      "recall": 0.694623,
+      "tn": 40070,
+      "tp": 25178
+    }
+  },
+  "exact_matches_final": {
+    "benign": 0,
+    "malicious": 0
+  },
+  "final_test": {
+    "fn": 1898,
+    "fp": 2,
+    "fpr": 0.000208,
+    "n": 16446,
+    "recall": 0.722108,
+    "tn": 9614,
+    "tp": 4932
+  },
+  "model_sha256": "5e9e5bcc9b4e3c75cc5497fee3767cdf6f26ead1816bcfb97ffffd4c3734590b"
+}

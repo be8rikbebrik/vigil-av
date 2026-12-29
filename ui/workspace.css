@@ -1,0 +1,111 @@
+/* Instrument views use the same surface, motion, and type tokens as the main scanner. */
+nav button{padding-inline:clamp(12px,1.52vw,28px)}
+.round,.actions button{transition:translate .38s var(--spring),transform .42s var(--spring),scale .35s var(--spring),background-color .2s,border-color .2s}
+#body .reason.signal{color:#d7d7d7;border-color:#aaa}
+.info{flex-wrap:wrap;row-gap:5px}.info b{margin-left:auto}
+#options,#guardDetails,.shelfHeader .round{flex:none}
+h3{margin:0;font-size:clamp(24px,2.65vw,44px);font-weight:620;letter-spacing:-.03em;line-height:1.13}
+#guard{display:grid;grid-template-columns:37% minmax(0,1fr);align-items:center;gap:12%;padding:clamp(16px,4vh,58px) 0}
+.guardFace,.guardControls{min-width:0}
+#guard h2{margin-top:15px}
+.guardHead,.shelfHeader,.readout,.readout span{display:flex;align-items:center;justify-content:space-between}
+.guardHead{gap:10px}
+.guardHead button,.shelfHeader .round{width:36px;height:36px;font-size:15px}
+#guard .eyebrow i{color:#aaa}#guard.on .eyebrow i{color:var(--green)}
+#guardHint{margin:16px 0 25px;max-width:510px;min-height:43px;overflow-wrap:anywhere;user-select:text}
+.instrument{position:relative;display:grid;place-items:center;height:clamp(265px,42vh,455px);margin:2vh 0}
+.instrument:before{content:"";position:absolute;inset:0;background:radial-gradient(#303030 .85px,transparent 1px) 0 0/19px 19px;mask-image:radial-gradient(ellipse,#0001 35%,#000 64%,#0000 79%)}
+.instrument canvas{position:absolute;inset:0;width:100%;height:100%}
+.dial{text-align:center;position:relative}
+.dial small{font-size:12px;color:#b1b1b1}
+#guardTotal .matrix{height:clamp(21px,4.6vh,60px);max-width:17vw;fill:white}
+#guard .row{padding-block:clamp(13px,1.9vh,32px);font-size:clamp(15px,1.44vw,24px)}
+#guard .row span:first-of-type{min-width:0}
+#guard .row small{font-size:13px;margin-top:3px}
+#guard .row:disabled{opacity:.83;cursor:default}
+#guard .choice small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#guard .row>i:first-child{width:26px}
+.control[aria-checked=true] .switch{background:var(--green)}
+.control[aria-checked=true] .switch:before{background:black;transform:translateX(19px)}
+.control:hover:enabled .switch:before{scale:1.12}
+#guardButton.stop{background:var(--second);color:white;border:1px solid #444}
+.readout{gap:15px;width:100%;border-top:1px solid var(--border);padding:19px 0}
+.readout span{gap:13px;font-size:15px}
+.readout b{font:15px var(--mono);letter-spacing:.08em;margin-left:auto}
+.readout>i{color:#888}
+.readout:hover>i{color:white;transform:translate(3px,-3px)}
+.incident,#badCopies{color:#ffd098;margin-top:14px}
+.vaultBody{display:grid;grid-template-columns:33% minmax(0,1fr);align-items:start;gap:9%;margin:clamp(18px,5vh,60px) 0 36px}
+.vaultLabel{--radius:clamp(25px,4vw,85px);border-radius:var(--radius) var(--radius) 7px var(--radius);background:#f8f8f8;color:black;position:relative;overflow:hidden;padding:clamp(22px,3vw,60px);min-height:clamp(370px,54vh,600px);display:flex;align-items:flex-end}
+.vaultLabel>div{position:relative}
+.vaultLabel .eyebrow,.vaultLabel .eyebrow i{color:#272727;letter-spacing:.09em}
+#contour{width:100%;height:67%;position:absolute;top:-8%;left:0}
+#storedCount{margin:13px 0 10px}#storedCount .matrix{height:clamp(38px,4vw,75px);max-width:22vw}
+#storedSpace{font-size:14px;color:#333}
+.shelf,.shelfHeader{min-width:0}.shelfHeader{gap:12px;border-bottom:1px solid var(--border);padding-bottom:11px}
+.shelf .tabs{margin:0;gap:25px}.shelf .tabs button{font-size:16px}
+.shelfEmpty{max-width:440px;margin-top:clamp(32px,10vh,152px)}.shelfEmpty p{margin:18px 0 26px;line-height:1.7}
+#vaultSearch{display:flex;align-items:center;gap:16px;padding:15px 20px;margin-top:24px;border-radius:20px 20px 20px 5px;background:var(--second)}
+#vaultSearch:focus-within{outline:2px solid #bce7a8}
+#query{outline:none;border:none;background:transparent;color:var(--white);flex:1;min-width:0;font:inherit;width:100%}
+#storedItems .row{font-size:18px;padding:22px 0}
+#storedItems .row span{min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#storedItems>.ghost{margin-top:24px}
+@media(max-width:1090px){
+ nav button{padding-inline:14px}
+ header .brand{gap:7px;font-size:19px}header .brand svg{width:31px}
+ #guard{gap:8%}.vaultBody{gap:7%}
+}
+@media(max-width:940px){
+ nav button{padding-inline:12px;font-size:13px}
+ nav button i{display:none}
+ #guard{grid-template-columns:35% minmax(0,1fr);gap:7%}
+ #guard .row{gap:13px}#guard .row small{font-size:12px}
+ #guard .pair button{font-size:13px;padding:13px 17px}
+ .instrument{height:31vw}
+ .readout span{font-size:13px}.dial small{font-size:11px}
+ .vaultBody{gap:6%}.shelf .tabs{gap:15px}.shelf .tabs button{font-size:14px}
+ #storedSpace{font-size:12px}
+}
+@media(max-width:790px) and (min-width:701px){header .brand{font-size:0;gap:0}header .brand svg{width:38px}#guard .pair button{padding:10px 13px}.vaultLabel{padding:20px}.vaultLabel .eyebrow{font-size:10px;gap:8px}}
+@media(max-width:700px){
+ header .brand{font-size:21px}
+ nav{width:max-content;max-width:calc(100vw - 24px)}
+ nav button{padding:0 2.4vw;font-size:clamp(11px,2.64vw,14px)}
+ #guard{display:flex;align-items:stretch;gap:24px;padding-top:12px}
+ .guardFace{display:grid;grid-template-columns:1fr 44%;align-items:center;grid-template-rows:1fr auto 1fr}
+ .guardFace .eyebrow{font-size:10px;align-self:end}
+ #guard h2{font-size:clamp(37px,9vw,54px);margin:8px 0 15px}
+ .instrument{grid-column:2;grid-row:1/4;height:39vw;margin:0}
+ #guardTotal .matrix{height:5vw;max-width:21vw}.dial small{font-size:10px}
+ .readout{grid-column:1;align-self:start;padding:13px 0;gap:5px;width:94%}.readout span i{display:none}.readout span{font-size:12px}.readout b{font-size:12px}
+ #guardHint{margin:7px 0 14px}#guard .pair{margin-top:14px}
+ .vaultBody{display:flex;flex-direction:column;align-items:stretch;gap:20px}
+ .vaultLabel{min-height:168px;padding:22px 25px}
+ #contour{width:50%;height:100%;right:-2%;left:auto;top:3%}
+ #storedCount .matrix{height:32px;max-width:39vw}.shelfEmpty{margin-top:28px}
+ #vault h2{font-size:clamp(34px,8.5vw,47px)}
+ #vaultAdd{font-size:13px;min-height:43px;padding:10px 14px}
+ #buttons .white,#buttons .ghost{font-size:13px;padding:11px 15px}
+}
+@media(max-width:470px){
+ nav button{padding-inline:2vw;font-size:11.5px}
+ footer{font-size:9px}
+ #guard .pair button{padding:11px 14px}
+}
+@media(prefers-reduced-motion:reduce){.round,.actions button{transition:none!important}}
+#panel[data-mode=database] .info{padding-block:8px}
+#panel[data-mode=database]{width:min(545px,94vw)}
+#panel[data-mode=database] #buttons{margin-top:16px}
+#panel[data-mode=database] #body p{margin-block:9px}
+#guard:not(.on) .control[aria-checked=true] .switch{background:white}
+#guard .row{padding-block:clamp(11px,1.45vh,26px)}
+#guardHint{margin:10px 0 16px}
+.guardControls>.pair{margin-top:14px}
+@media(min-width:701px) and (max-height:730px){#guard .row{padding-block:9px}#guard{padding-block:13px}#guardHint{margin:6px 0 9px}}
+@media(max-height:630px){dialog{padding:21px 23px}#panel[data-mode=database] .info{padding-block:6px}.modalTop{margin-bottom:14px}}
+@media(max-width:700px){#contour{height:113%;width:51%;top:1%}#guard{gap:15px}.instrument{height:33vw}.guardHead{gap:6px}#guard .row{padding-block:11px}}
+#recoverAll{margin-top:19px}
+#alertText{font-size:14px;color:var(--accent);border-bottom:1px dashed currentColor;line-height:1.55}
+#alertText:hover{color:white}
+@media(min-width:701px){.hero:has(#alertText:not([hidden])) h1{margin-bottom:26px}}

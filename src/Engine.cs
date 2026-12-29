@@ -16,19 +16,24 @@ namespace Vigil
     }
     public sealed class Report
     {
-        public string kind, target, time, note, state = "ok", hash;
-        public int scanned, skipped, warnings, threats, empty, rules, hashes, members;
-        public int hashOnly, known, vulnerable, custom;
+        public string kind, target, time, note, state = "ok", hash, isolation;
+        public int scanned, skipped, warnings, signals, threats, empty, rules, hashes, members;
+        public int hashOnly, known, vulnerable, custom, ember, eset, trees, peCount;
+        public long revision;
+        public double? score,threshold;
+        public Publisher publisher;
         public long bytes, elapsed;
         public List<Finding> details = new List<Finding>();
         public void Add(string path, string level, string reason, string source = null, string digest = null)
         {
             if (level == "threat") threats++;
             else if (level == "warning") warnings++;
+            else if (level == "signal") signals++;
             else skipped++;
             // Preserve higher-priority findings even after the bounded log is full.
             if (details.Count >= 100) {
                 int i = details.FindIndex(x => x.level == "skip");
+                if (i < 0 && (level == "threat" || level == "warning")) i = details.FindIndex(x => x.level == "signal");
                 if (i < 0 && level == "threat") i = details.FindIndex(x => x.level == "warning");
                 if (i < 0 || level == "skip") return;
                 details.RemoveAt(i);
@@ -42,6 +47,7 @@ namespace Vigil
             if (threats > 0 && state == "ok") state = "threat";
             else if (state == "ok" && warnings > 0) state = "warning";
             else if (state == "ok" && skipped > 0) state = "partial";
+            else if (state == "ok" && signals > 0) state = "signal";
         }
     }
 
@@ -79,7 +85,8 @@ namespace Vigil
             var risk = NameRisk(path);
             if (risk != null) r.Add(path,"warning",risk,"filename");
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan)) {
-                if (fs.Length > Limit) { engine.HashStream(fs, path, single); return; }
+                Vault.VerifyPath(fs.SafeFileHandle,path);
+                if (fs.Length > Limit) { engine.HashStream(fs, path, single); Trust.Record(path,fs,r,single); return; }
                 int size = (int)fs.Length;
                 if (size == 0) { r.empty++; return; }
                 if (block.Length < size) block = new byte[Math.Min(Limit, Math.Max(size, block.Length*2))];
@@ -97,7 +104,25 @@ namespace Vigil
                 }
                 token.ThrowIfCancellationRequested();
                 engine.Scan(block,size,path,single);
+                Trust.Record(path,fs,r,single);
             }
+        }
+        internal static Report Watch(string path,string kind,Detection engine,ref byte[] buffer,CancellationToken cancel)
+        {
+            var sw=Stopwatch.StartNew();
+            var r=new Report{kind=kind,target=path};
+            engine.Bind(r);
+            try {
+                Storage.CheckAncestors(Storage.Canonical(path));
+                if((File.GetAttributes(path)&(FileAttributes.ReparsePoint|FileAttributes.Offline|FileAttributes.Directory))!=0)
+                    r.Add(path,"skip","Недоступный локальный файл.");
+                else ScanFile(path,engine,r,ref buffer,true,cancel);
+                if(r.empty>0)r.state="partial";
+            } catch(OperationCanceledException){throw;}
+              catch(IOException ex){ReadError(path,ex.HResult&65535,r);}
+              catch(Exception ex){r.Add(path,"skip",ex.Message);}
+            r.Finish(sw);
+            return r;
         }
         public static Report Run(string[] paths, string kind, CancellationToken token, Action<int,int,string> progress)
         {
@@ -107,6 +132,7 @@ namespace Vigil
             byte[] block = new byte[65536];
             try {
                 using (var engine = new Detection(r,token)) {
+                    var roots = new HashSet<string>(paths,StringComparer.OrdinalIgnoreCase);
                     var pending = new Stack<string>(paths.Reverse());
                     while (pending.Count > 0) {
                         token.ThrowIfCancellationRequested();
@@ -117,6 +143,7 @@ namespace Vigil
                         }
                         try {
                             if (!Local(path)) { r.Add(path,"skip","Поддерживаются только локальные диски"); continue; }
+                            if(roots.Contains(path)) Storage.CheckAncestors(path);
                             var attrs = File.GetAttributes(path);
                             if ((attrs & (FileAttributes.ReparsePoint | FileAttributes.Offline)) != 0) {
                                 r.Add(path,"skip","Ссылка или облачный объект"); continue;

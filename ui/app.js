@@ -2,6 +2,14 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const send=s=>window.chrome.webview.postMessage(s);
 const svg={
+ lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+ info:'M12 8v.1M12 11v5M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z',
+ cube:'M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10',
+ layers:'M12 2 2 7l10 5 10-5ZM2 12l10 5 10-5M2 17l10 5 10-5',
+ power:'M12 2v10M6.5 5.2a9 9 0 1 0 11 0',
+ cycle:'M3 9a9 9 0 0 1 16-3l1 2M20 3v5h-5M21 15a9 9 0 0 1-16 3l-1-2M4 21v-5h5',
+ plus:'M12 4v16M4 12h16',
+ search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
  shield:'M12 2 3.8 5.2v6.2C3.8 17.1 8 20.5 12 22c4-1.5 8.2-4.9 8.2-10.6V5.2Z M8.7 11.6l2.2 2.2 4.7-4.9',
  scan:'M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3m13 5h3a2 2 0 0 0 2-2v-3M2 12h20',
  history:'M3 11a9 9 0 1 1 2.5 7.3M3 5.5V11h5.5M12 7v5l3 2',
@@ -23,8 +31,8 @@ const svg={
 };
 const art=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+svg[k]+'"/></svg>';
 $$('[data-icon]').forEach(n=>n.innerHTML=art(n.dataset.icon));
-const names={file:'Проверка файлов',drivers:'Проверка драйверов',folder:'Проверка папки',quick:'Быстрая проверка',full:'Проверка дисков',watch:'Контроль загрузок'};
-const labels={ok:'Совпадений нет',cancel:'Остановлено',partial:'Неполная проверка',warning:'Есть предупреждения',error:'Ошибка',threat:'Совпадение по хешу'};
+const names={file:'Проверка файлов',drivers:'Проверка драйверов',folder:'Проверка папки',quick:'Быстрая проверка',full:'Проверка дисков',watch:'Контроль загрузок',sandbox:'Песочница'};
+const labels={ok:'Совпадений нет',cancel:'Остановлено',partial:'Неполная проверка',signal:'Сигнал модели',warning:'Есть предупреждения',error:'Ошибка',threat:'Совпадение по хешу'};
 let engine={},logs=[],filter='all',page='home',job='',started=0,progress=null,watching=false,timer,toastTimer,modal='';
 function add(parent,tag,text,cls){
  const n=document.createElement(tag); if(text!=null)n.textContent=text; if(cls)n.className=cls;parent.append(n);return n;
@@ -40,23 +48,29 @@ function notify(text){
  if($('#panel').open)$('#panel').append(n);else document.body.append(n);
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>{n.hidden=true},5200)
 }
-function matrix(value){
+function matrix(value,node=$('#active')){
+ if(node.dataset.count===String(value)&&node.firstElementChild)return;
+ node.dataset.count=String(value);
  const glyphs=['0e11131519110e','040c040404040e','0e11010204081f','1e01010e01011e','02060a121f0202','1f10101e01011e','0e10101e11110e','1f010204080808','0e11110e11110e','0e11110f01010e'];
  const digits=String(value).padStart(2,'0');
  let circles='';
  [...digits].forEach((d,i)=>glyphs[+d].match(/../g).forEach((bar,y)=>{
   for(let x=0;x<5;x++)if(parseInt(bar,16)&(16>>x))circles+='<circle cx="'+(i*6+x+.5)+'" cy="'+(y+.5)+'" r=".392"/>';
  }));
- $('#active').innerHTML='<svg class="matrix" role="img" aria-label="'+value+'" viewBox="0 0 '+(digits.length*6-1)+' 7">'+circles+'</svg>';
+ node.innerHTML='<svg class="matrix" role="img" aria-label="'+value+'" viewBox="0 0 '+(digits.length*6-1)+' 7">'+circles+'</svg>';
+ if(!still.matches)node.firstElementChild.animate([{transform:'translateY(7px) scaleY(.88)',filter:'blur(2px)'},{transform:'none',filter:'none'}],{duration:420,easing:'cubic-bezier(.16,.88,.25,1.15)'});
 }
 function refresh(){
  const r=logs[0], failed=!!engine.error, ready=!!engine.rules;
- const attention=r&&(r.threats||r.warnings||r.skipped||r.state==='error');
- const accent=failed||r?.threats?'#ff6464':attention?'#ffbd73':ready?'#adff70':'#888';
+ const attention=r&&(r.threats||r.warnings||r.signals||r.skipped||r.state==='error');
+ const event=unreadAlert();
+ $('#alertText').hidden=!event;
+ if(event)$('#alertText').textContent=(event.level==='threat'?'Совпадение в папке':'Событие агента')+' · Открыть журнал';
+ const accent=failed||r?.threats||event?.level==='threat'?'#ff6464':attention||event?'#ffbd73':ready?'#adff70':'#888';
  document.documentElement.style.setProperty('--accent',accent);
  let title=failed?'Ошибка<br>движка':!ready?'Запуск<br>сканера':job?'Идёт<br>проверка':
     r?.threats?'Есть<br>совпадения':r?.warnings?'Есть<br>находки':r?.skipped?'Есть<br>пропуски':
-    r?.state==='error'?'Ошибка<br>проверки':'Сканер<br>готов';
+    r?.state==='error'?'Ошибка<br>проверки':r?.signals?'Сигнал<br>модели':'Сканер<br>готов';
  if($('#headline').innerHTML!==title) $('#headline').innerHTML=title;
  $('#headline').classList.toggle('small',title.includes('совпадения')||title.includes('пропуски')||title.includes('проверк'));
  $('#live').textContent=failed?'ERROR':job?'SCANNING':watching?'WATCH':'LOCAL';
@@ -64,19 +78,21 @@ function refresh(){
  $('#primary').disabled=!ready&&!failed;
  if(ready)matrix(engine.hashes);else $('#active').textContent='—';
  $('#last').textContent=r?stamp(r.time):'Проверок нет';
- $('#fresh').textContent=watching?'Включён':'Выключен';
- $('#fresh').style.setProperty('--status',watching?'var(--green)':'#777');
- $('#engines').textContent=failed?'Ошибка движка':'YARA-X  +  SHA-256';
+ $('#fresh').textContent=guardTitle(true);
+ $('#fresh').style.setProperty('--status',guardState?.frozen?'#ffbf6a':watching?'var(--green)':'#777');
+ $('#engines').textContent=failed?'Ошибка движка':'VIGIL PE  /  YARA-X  /  SHA-256';
 }
 function slide(){
  const b=$('nav [aria-current]');$('#slider').style.width=b.offsetWidth+'px';$('#slider').style.transform='translateX('+b.offsetLeft+'px)'
 }
 function go(name){
  if(name===page)return;
- const from=['home','scan','log'].indexOf(page),to=['home','scan','log'].indexOf(name);
+ const from=['home','scan','guard','vault','log'].indexOf(page),to=['home','scan','guard','vault','log'].indexOf(name);
  page=name;$$('nav button').forEach(b=>b.dataset.page===name?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  $$('.page').forEach(s=>s.hidden=s.id!==page);slide();window.scrollTo(0,0);
  const view=$('#'+page);
+ if(page==='guard'){renderGuard();send('guard-status')}
+ if(page==='vault'){renderShelf();send('vault-list')}
  if(page==='log')journal();
  if(!still.matches){
   view.getAnimations().forEach(a=>a.cancel());
@@ -85,7 +101,7 @@ function go(name){
 }
 const panel=$('#panel'),body=$('#body'),buttons=$('#buttons');
 function openPanel(title,type='info'){
- modal=type;$('#modalHead').textContent=title;body.replaceChildren();buttons.replaceChildren();
+ modal=type;panel.dataset.mode=type;$('#modalHead').textContent=title;body.replaceChildren();buttons.replaceChildren();
  if(!panel.open)panel.showModal();panel.scrollTop=0;
  if(!still.matches)panel.animate([{opacity:.25,transform:'translateY(25px) scale(.92)'},{opacity:1,transform:'none'}],{duration:300,easing:'cubic-bezier(.2,1.15,.36,1)'});
 }
@@ -93,28 +109,41 @@ function info(k,v){const n=add(body,'div',null,'info');add(n,'span',k);add(n,'b'
 function note(s){return add(body,'p',s)}
 function action(label,fn,secondary=false){const b=add(buttons,'button',label,secondary?'ghost':'white');b.onclick=()=>{panel.close();fn()};return b}
 function settings(){
- openPanel('Контроль загрузок');
- info('Наблюдение',watching?'Включено':'Выключено');
- note('Vigil проверяет новые и изменённые файлы в корне папки «Загрузки», пока открыто приложение. Уже скачанные файлы можно проверить через быструю проверку.');
- note('Наблюдение не блокирует открытие файлов. Результаты сохраняются в журнале.');
- action(watching?'Остановить контроль':'Следить за загрузками',()=>send('watch'));
- action('Быстрая проверка',()=>launch('quick'),true);
+ openPanel('Настройки Vigil');
+ info('Фоновая защита',guardTitle());
+ info('База',engine.revision?'VDB '+engine.revision:'Не загружена');
+ info('Журнал','60 проверок · DPAPI');
+ info('Движение',still.matches?'Уменьшено':'Системный режим');
+ note('Проверки выполняются на этом компьютере. Для обновления базы Vigil загружает общий подписанный пакет с GitHub. Имена, хеши и содержимое проверенных файлов не отправляются.');
+ action('Настроить защиту',()=>go('guard'));action('База и правила',engines,true);
 }
 function engines(){
- openPanel('Движок Vigil');
+ openPanel('База Vigil','database');
  if(engine.error)note(engine.error);
  else {
-  info('Правила YARA-X',engine.rules);info('Хеши вредоносных драйверов',engine.known);
-  info('Хеши уязвимых драйверов',engine.vulnerable);info('Ваш список SHA-256',engine.custom);
-  note('Срабатывание правила или совпадение с уязвимой версией драйвера даёт предупреждение. В отчёте по точному совпадению можно сверить хеш и источник.');
-  note('Vigil не удаляет файлы. Журнал последних 60 проверок зашифрован для текущего пользователя.');
+  info('Подписанная версия',String(engine.revision));
+  info('Известные SHA-256',engine.hashes.toLocaleString('ru-RU'));
+  info('EMBER2024 / ESET',engine.ember+' / '+engine.eset);
+  info('Вредоносные драйверы',engine.known);
+  info('Уязвимые драйверы',engine.vulnerable);
+  info('Ваш список SHA-256',engine.custom);
+  info('Правила YARA-X',engine.rules);
+  info('Модель Vigil PE',engine.trees+' деревьев');
+  note('Сигнал модели, срабатывание правила или уязвимая версия драйвера требуют проверки. Точные совпадения SHA-256 показаны отдельно.');
  }
- action('Перечитать базы',()=>send('reload'));action('К сканеру',()=>go('scan'),true);
+ note('Обновление загружает подписанный пакет из репозитория Vigil на GitHub.');
+ action('Проверить обновления',()=>send('update'));action('Перечитать',()=>send('reload'),true);
 }
 function launch(kind){
  if(job){running();return}
  if(engine.error){engines();return}
  if(kind==='file'||kind==='folder'){send(kind);return}
+ if(kind==='sandbox'){
+  openPanel('Проверка в изоляции');
+  note('Vigil передаст содержимое одного файла до 64 МиБ в отдельный процесс Windows AppContainer без сетевых разрешений. Сам файл не запускается.');
+  note('Используются подписанная база Vigil, модель и встроенные правила. При недоступной изоляции проверка прервётся.');
+  action('Выбрать файл',()=>send(kind));action('Отмена',()=>{},true);return;
+ }
  openPanel(names[kind]);
  note(({drivers:'Проверим файлы .sys в системной папке драйверов. Совпадения с уязвимыми версиями попадут в предупреждения.',
   quick:'Проверим файлы в папке «Загрузки» и в папках автозагрузки пользователя и системы, включая вложенные каталоги.',
@@ -141,10 +170,10 @@ function result(r){
  openPanel(labels[r.state]||'Отчёт');
  note(names[r.kind]+' · '+stamp(r.time)+' · '+clock(r.elapsed));
  note(visiblePath(r.target));
- const priority={threat:0,warning:1,skip:2};
+ const priority={threat:0,warning:1,signal:2,skip:3};
  const items=[...r.details].sort((a,b)=>priority[a.level]-priority[b.level]);
  function finding(f){
-  const level={threat:'Совпадение',warning:'Предупреждение',skip:'Пропуск'}[f.level];
+  const level={threat:'Совпадение',warning:'Предупреждение',signal:'Сигнал модели',skip:'Пропуск'}[f.level];
   const p=note((f.path===r.target?'':visiblePath(f.path)+' · ')+f.reason);
   p.className='reason '+f.level;
   p.setAttribute('aria-label',level+' · '+p.textContent);
@@ -159,15 +188,34 @@ function result(r){
  info('Совпадения / предупреждения',r.threats+' / '+r.warnings);
  info('Пропуски / пустые файлы',r.skipped+' / '+r.empty);
  if(r.hashOnly)info('Из пропусков сверено по хешу',r.hashOnly);
+ if(r.revision)info('Версия базы',r.revision);
+ if(r.peCount)info('Программы / сигналы модели',r.peCount+' / '+(r.signals||0));
+ if(r.score!=null){
+  info('Балл модели / порог',r.score.toFixed(5)+' / '+r.threshold.toFixed(5));
+  note('Балл отражает сходство структуры файла с обучающими примерами. Это не вероятность заражения.');
+ }
+ if(r.publisher){
+  const p=r.publisher;
+  info('Подпись',({valid:'Подтверждена',modified:'Файл изменён',unsigned:'Нет встроенной подписи',unknown:'Не определена',unverified:'Не подтверждена'})[p.status]);
+  if(p.name)info('Издатель',visiblePath(p.name));
+  if(p.issuer)info('Удостоверяющий центр',visiblePath(p.issuer));
+  if(p.historyAvailable)info('Встречено / с предупреждением',p.files+' / '+p.alerts);
+  note('Встроенная подпись проверена локально без онлайн-проверки отзыва. История по сертификату хранит до 64 разных файлов этого профиля.');
+ }
  if(r.hash)note('SHA-256 · '+r.hash).className='digest';
  if(r.state==='ok')note('В проверенном содержимом совпадений не найдено.');
  items.slice(1).forEach(finding);
- if(r.threats+r.skipped+r.warnings>100)note('Показано до 100 записей.');
+ if(r.threats+r.skipped+r.warnings+(r.signals||0)>100)note('Показано до 100 записей.');
+ const index=logs.findIndex(item=>item.time===r.time&&item.hash===r.hash);
+ if(index>=0&&r.hash&&['file','sandbox'].includes(r.kind)&&!r.hashOnly&&r.scanned>0&&!['error','cancel'].includes(r.state)){
+  action('В карантин',()=>send('quarantine/'+index+'/'+r.hash),true);
+ }
  action('К журналу',()=>go('log'),buttons.children.length>0);
 }
 function journal(){
  const list=$('#entries');list.replaceChildren();$('#export').disabled=!logs.length;
- const items=logs.filter(r=>filter==='all'||(filter==='watch'?r.kind==='watch':['error','threat','warning','partial'].includes(r.state)));
+ if(filter==='watch'){renderEvents(list);return}
+ const items=logs.filter(r=>filter==='all'||(filter==='watch'?r.kind==='watch':['error','threat','warning','partial','signal'].includes(r.state)));
  if(!items.length){const box=add(list,'div',null,'empty');icon(box,'history');add(box,'p',filter==='all'?'Проверок Vigil пока нет':'Нет записей по этому фильтру');const btn=add(box,'button','Открыть сканер','ghost');btn.onclick=()=>go('scan')}
  for(const r of items){
   const row=add(list,'button',null,'row');
@@ -179,15 +227,15 @@ $('#close').onclick=()=>panel.close();panel.onclose=()=>{if(!panel.open)modal=''
 $('#options').onclick=settings;$('#engines').onclick=engines;
 $('#hashes').onclick=engines;
 $('#lastScan').onclick=()=>logs[0]?result(logs[0]):go('scan');
-$('#downloads').onclick=settings;
+$('#downloads').onclick=()=>go('guard');
 $('#primary').onclick=()=>{
  const r=logs[0];
  if(job)running();
  else if(engine.error)engines();
- else if(r&&(r.threats||r.warnings||r.skipped||r.state==='error'))result(r);
+ else if(r&&(r.threats||r.warnings||r.signals||r.skipped||r.state==='error'))result(r);
  else launch('file');
 };
-$('#watchLine').onclick=()=>send('watch');
+initPanes();
 $('#export').onclick=()=>{openPanel('Экспорт журнала');note('Файл JSON сохранится без шифрования. Он может содержать имена и пути к вашим файлам.');action('Выбрать место',()=>send('export'))};
 $$('[data-page]').forEach(n=>n.onclick=()=>go(n.dataset.page));
 $$('[data-run]').forEach(n=>n.onclick=()=>launch(n.dataset.run));
@@ -199,11 +247,22 @@ window.chrome.webview.addEventListener('message',({data:{type,data}})=>{
  switch(type){
   case 'engine':if(engine.rules||engine.error)notify(data.error?'Ошибка чтения баз':'Базы перечитаны');engine=data;refresh();break;
   case 'history':logs=data;refresh();if(page==='log')journal();break;
-  case 'watch':watching=data;refresh();$('#watch').setAttribute('aria-checked',String(data));notify(data?'Контроль загрузок включён до выхода':'Контроль загрузок выключен');break;
+  case 'guard':receiveGuard(data);break;
+  case 'recovering':openPanel('Восстановление','recover');note('Подготовка…').id='recoverText';add(body,'div',null,'busybar');action('Остановить',()=>send('cancel'),true);break;
+  case 'recoverCount':if($('#recoverText'))$('#recoverText').textContent='Обработано '+data.count+' из '+data.total;break;
+  case 'recovered':openPanel(data.error?'Ошибка восстановления':data.cancelled?'Восстановление остановлено':'Восстановление завершено');
+   if(data.error)note(visiblePath(data.error));else{
+    info('Восстановлено',data.restored+' / '+data.total);info('Ошибки',data.failed);note(visiblePath(data.folder));
+    if(data.firstError)note(visiblePath(data.firstError));note('Зашифрованные копии остались на месте.');
+   }
+   action('Готово',()=>{});break;
+  case 'openGuard':go('guard');break;
+  case 'vault':shelf=data;renderShelf();break;
+  case 'openVault':selectShelf(data);go('vault');break;
+  case 'acting':acting=data;renderGuard();if(data==='update')notify('Загрузка и проверка подписи базы…');break;
   case 'start':job=data;started=Date.now();progress=null;refresh();running();timer=setInterval(updateRun,500);break;
   case 'progress':progress=data;updateRun();break;
   case 'result':clearInterval(timer);job='';refresh();result(data);break;
-  case 'watched':notify('Загрузки · '+labels[data.state]+'. Подробности в журнале.');break;
   case 'notice':notify(data);break;
  }
 });

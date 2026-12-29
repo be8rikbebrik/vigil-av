@@ -5,7 +5,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vigil</title>
-<style>{{style.css}}</style>
+<style>{{style.css}}
+{{workspace.css}}</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -17,6 +18,8 @@
 <nav aria-label="Разделы"><span id="slider"></span>
 <button data-page="home" aria-current="page"><i data-icon="shield"></i>Обзор</button>
 <button data-page="scan"><i data-icon="scan"></i>Сканер</button>
+<button data-page="guard"><i data-icon="activity"></i>Защита</button>
+<button data-page="vault"><i data-icon="lock"></i>Хранилище</button>
 <button data-page="log"><i data-icon="history"></i>Журнал</button>
 </nav>
 <div class="tools"><button id="options" class="round" title="Настройки" aria-label="Настройки"><i data-icon="settings"></i></button></div>
@@ -27,7 +30,7 @@
 <div class="copy">
 <div class="eyebrow"><i data-icon="activity"></i> Локальный анализ</div>
 <h1 id="headline" aria-live="polite">Запуск<br>сканера</h1>
-<p id="alertText" hidden></p>
+<button id="alertText" hidden></button>
 <div class="actions">
 <div class="goo"><span></span><span></span></div>
 <button class="launch" id="primary"><i data-icon="scan"></i><span>Проверить файлы</span></button>
@@ -43,7 +46,7 @@
 <div class="telemetry">
 <button id="hashes"><span class="label"><i data-icon="database"></i>Хеши SHA-256</span><strong id="active">—</strong><i class="corner" data-icon="arrow"></i></button>
 <button id="lastScan"><span class="label"><i data-icon="history"></i>Последний отчёт</span><strong id="last">—</strong><i class="corner" data-icon="arrow"></i></button>
-<button id="downloads"><span class="label"><i data-icon="download"></i>Контроль загрузок</span><strong id="fresh">—</strong><i class="corner" data-icon="arrow"></i></button>
+<button id="downloads"><span class="label"><i data-icon="shield"></i>Фоновая защита</span><strong id="fresh">—</strong><i class="corner" data-icon="arrow"></i></button>
 </div>
 </section>
 <section class="page secondary" id="scan" hidden>
@@ -58,20 +61,61 @@
 <button class="row" data-run="quick"><i data-icon="bolt"></i><span>Быстрая проверка<small>Загрузки и папки автозагрузки</small></span><i data-icon="arrow"></i></button>
 <button class="row" data-run="full"><i data-icon="drive"></i><span>Проверка дисков<small>Доступные локальные диски</small></span><i data-icon="arrow"></i></button>
 <button class="row" data-run="drivers"><i data-icon="shield"></i><span>Проверка драйверов<small>Файлы .sys в системной папке</small></span><i data-icon="arrow"></i></button>
-<button class="row" id="watchLine"><i data-icon="download"></i><span>Контроль загрузок Vigil<small>Новые файлы, пока открыто окно</small></span><span class="switch" id="watch" role="switch" aria-label="Контроль загрузок" aria-checked="false"></span></button>
+<button class="row" data-run="sandbox"><i data-icon="cube"></i><span>Песочница<small>Изоляция в AppContainer без запуска</small></span><i data-icon="arrow"></i></button>
+</div>
+</section>
+<section class="page split" id="guard" hidden>
+<div class="guardFace">
+ <div class="eyebrow"><i data-icon="activity"></i><span id="guardMode">Агент Vigil</span></div>
+ <h2>Защита</h2>
+ <div class="instrument">
+  <canvas id="pulse" aria-hidden="true"></canvas>
+  <div class="dial"><div id="guardTotal"></div><small>Проверено файлов</small></div>
+ </div>
+ <button class="readout" id="events"><span><i data-icon="history"></i>События агента</span><b id="guardEvents">00</b><i data-icon="arrow"></i></button>
+</div>
+<div class="guardControls">
+ <div class="guardHead"><h3 id="guardStatus" aria-live="polite">Загрузка…</h3><button class="round" id="guardDetails" aria-label="Сведения о защите" title="Сведения о защите"><i data-icon="info"></i></button></div>
+ <p id="guardHint">Проверка новых и изменённых файлов после записи, даже при закрытом окне Vigil.</p>
+ <button class="row choice" id="guardFolder"><i data-icon="folder"></i><span>Папка под наблюдением<small id="guardPath">Выбрать папку</small></span><i data-icon="arrow"></i></button>
+ <button class="row control" data-setting="processes" role="switch" aria-checked="false"><i data-icon="activity"></i><span>Активность процессов<small>Новые запуски и всплески записи</small></span><span class="switch"></span></button>
+ <button class="row control" data-setting="recovery" role="switch" aria-checked="false"><i data-icon="layers"></i><span>Копии документов<small>Защита от перезаписи · до 512 МиБ</small></span><span class="switch"></span></button>
+ <button class="row control" data-setting="quarantine" role="switch" aria-checked="false"><i data-icon="lock"></i><span>Автокарантин<small>Только точные совпадения из базы</small></span><span class="switch"></span></button>
+ <button class="row control" data-setting="updates" role="switch" aria-checked="false"><i data-icon="cycle"></i><span>Обновление базы<small>Проверять GitHub раз в день</small></span><span class="switch"></span></button>
+ <div class="pair"><button class="white" id="guardButton" disabled><i data-icon="power"></i><span>Запустить защиту</span></button><button id="guardService" class="ghost">Служба Windows</button></div>
+ <button class="incident" id="resume" hidden>Проверить паузу копирования<i data-icon="arrow"></i></button>
+</div>
+</section>
+<section class="page" id="vault" hidden>
+<div class="loghead"><h2>Хранилище</h2><button class="ghost" id="vaultAdd"><i data-icon="plus"></i>В карантин</button></div>
+<div class="vaultBody">
+ <div class="vaultLabel">
+  <canvas id="contour" aria-hidden="true"></canvas>
+  <div><div class="eyebrow"><i data-icon="lock"></i> Windows DPAPI</div>
+  <div id="storedCount"></div><span id="storedSpace">Загрузка…</span></div>
+ </div>
+ <div class="shelf">
+ <div class="shelfHeader"><div class="tabs" role="group" aria-label="Раздел хранилища"><button data-shelf="quarantine" aria-pressed="true">Карантин</button><button data-shelf="recovery" aria-pressed="false">Копии документов</button></div>
+ <button id="reloadVault" class="round" title="Обновить список" aria-label="Обновить список"><i data-icon="cycle"></i></button></div>
+ <p id="badCopies" hidden></p>
+ <button class="ghost" id="recoverAll" hidden><i data-icon="download"></i>Восстановить все документы</button>
+ <label id="vaultSearch" hidden><i data-icon="search"></i><input id="query" type="search" maxlength="160" placeholder="Найти по имени или хешу" aria-label="Поиск по хранилищу"></label>
+ <div id="storedItems"></div>
+ </div>
 </div>
 </section>
 <section class="page" id="log" hidden>
 <div class="loghead"><h2>Журнал</h2><button class="ghost" id="export"><i data-icon="download"></i>Экспорт JSON</button></div>
-<div class="tabs" role="group" aria-label="Фильтр журнала"><button data-filter="all" aria-pressed="true">Все</button><button data-filter="attention" aria-pressed="false">Требуют внимания</button><button data-filter="watch" aria-pressed="false">Загрузки</button></div>
+<div class="tabs" role="group" aria-label="Фильтр журнала"><button data-filter="all" aria-pressed="true">Все</button><button data-filter="attention" aria-pressed="false">Требуют внимания</button><button data-filter="watch" aria-pressed="false">События агента</button></div>
 <div id="entries"></div>
 </section>
 </main>
-<footer><span><span class="tinyV"></span> VIGIL <em>/</em> 0.2.0</span><button id="engines">YARA-X <em>+</em> SHA-256</button></footer>
+<footer><span><span class="tinyV"></span> VIGIL <em>/</em> 0.3.0</span><button id="engines">Vigil PE <em>/</em> YARA-X <em>/</em> SHA-256</button></footer>
 </div>
 <dialog id="panel" aria-labelledby="modalHead"><div class="modalTop"><strong id="modalHead"></strong><button class="round" id="close" title="Закрыть" aria-label="Закрыть"><i data-icon="close"></i></button></div><div id="body"></div><div class="pair" id="buttons"></div></dialog>
 <div id="toast" role="status" hidden></div>
 <div id="dropLayer" hidden>Отпустите для проверки</div>
 <script>{{field.js}}</script>
+<script>{{panes.js}}</script>
 <script>{{app.js}}</script>
 </body></html>

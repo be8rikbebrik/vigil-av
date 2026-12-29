@@ -13,3 +13,13 @@ rules/local.sha256
 *.dll
 *.pfx
 .env
+__pycache__/
+*.pyc
+*.key
+*.pem
+*.dpapi
+*.vault
+*.vlt
+*.p8
+**/local.sha256
+artifacts-*/
