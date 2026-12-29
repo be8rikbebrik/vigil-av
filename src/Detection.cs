@@ -104,8 +104,18 @@ namespace Vigil
             }
             yara=new Yara(DirectoryPath);
             r.rules=yara.Count; r.hashes=malicious.Count+vulnerable.Count;
-            try { amsi = new Amsi(); r.amsi=true; }
-            catch (Exception) { r.note="AMSI недоступен. Работают локальные правила и хеши."; r.state="warning"; }
+            try {
+                amsi = new Amsi();
+                // Some systems can create a context even without a working antimalware provider.
+                var probe=Encoding.UTF8.GetBytes("Vigil provider readiness check");
+                amsi.Scan(probe,probe.Length,"vigil-readiness.txt");
+                r.amsi=true;
+            } catch (Exception ex) {
+                if(amsi!=null) amsi.Dispose();
+                amsi=null;
+                r.note="AMSI недоступен. Работают локальные правила и хеши. " + ex.Message;
+                r.state="warning";
+            }
         }
         public void Dispose() { if (amsi!=null) amsi.Dispose(); yara.Dispose(); sha.Dispose(); }
 

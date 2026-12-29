@@ -35,6 +35,8 @@ static class Tests
             string sample=Path.Combine(temp,"пример.txt");
             File.WriteAllText(sample,"Independent harmless data 42");
             var r=Scan(sample);
+            Console.WriteLine("rules={0} hashes={1} scanned={2} AMSI={3} note={4}",r.rules,r.hashes,r.scanned,r.amsi,r.note);
+            foreach(var item in r.details) Console.WriteLine("{0}: {1}",item.level,item.reason);
             Check(r.scanned==1 && r.rules>=7 && r.hashes>=2200 && r.hash!=null && r.details.Count==0,"Local rules and hash index");
             Console.WriteLine("AMSI available: "+r.amsi);
             Check(Scan(root).warnings==0,"Rules do not match their source");
