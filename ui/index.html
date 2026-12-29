@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vigil</title>
+<style>{{style.css}}</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<filter id="liquid"><feGaussianBlur in="SourceGraphic" stdDeviation="5" result="blur"/><feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" /></filter>
+</defs></svg>
+<div class="shell">
+<header>
+<div class="brand" aria-label="Vigil"><svg viewBox="0 0 50 42" width="44" height="37" fill="currentColor"><path d="M0 3H10L25 29 40 3H50L29 40H21Z"/><path d="M15 3H35L25 20Z"/></svg>VIGIL</div>
+<nav aria-label="Разделы"><span id="slider"></span>
+<button data-page="home" aria-current="page"><i data-icon="shield"></i>Обзор</button>
+<button data-page="scan"><i data-icon="scan"></i>Сканер</button>
+<button data-page="log"><i data-icon="history"></i>Журнал</button>
+</nav>
+<div class="tools"><button id="options" class="round" title="Настройки" aria-label="Настройки"><i data-icon="settings"></i></button></div>
+</header>
+<main>
+<section id="home" class="page">
+<div class="hero">
+<div class="copy">
+<div class="eyebrow"><i data-icon="activity"></i> Microsoft Defender</div>
+<h1 id="headline" aria-live="polite">Проверка<br>статуса</h1>
+<p id="alertText" hidden></p>
+<div class="actions">
+<div class="goo"><span></span><span></span></div>
+<button class="launch" id="primary"><i data-icon="scan"></i><span>Проверить файлы</span></button>
+<button id="more" aria-label="Другие проверки" title="Другие проверки" data-page="scan"><i data-icon="down"></i></button>
+</div>
+</div>
+<div class="visual" aria-hidden="true">
+<div class="grid"></div><canvas id="field"></canvas>
+<div class="cross a"></div><div class="cross b"></div><div class="cross c"></div><div class="cross d"></div>
+<div class="meter"><span id="signal"></span><span id="live">DEFENDER</span></div>
+</div>
+</div>
+<div class="telemetry">
+<button id="threats"><span class="label"><i data-icon="bug"></i>Активные угрозы</span><strong id="active">—</strong><i class="corner" data-icon="arrow"></i></button>
+<button id="lastScan"><span class="label"><i data-icon="history"></i>Последняя проверка</span><strong id="last">—</strong><i class="corner" data-icon="arrow"></i></button>
+<button id="definitions"><span class="label"><i data-icon="database"></i>Базы Defender</span><strong id="fresh">—</strong><i class="corner" data-icon="arrow"></i></button>
+</div>
+</section>
+<section class="page secondary" id="scan" hidden>
+<div class="leftpane">
+<div class="eyebrow"><i data-icon="scan"></i> Vigil Engine</div>
+<h2>Сканер</h2>
+<div id="dropzone"><i data-icon="inbox"></i><b>Перетащите файлы сюда</b><p>До 64 МиБ на файл. Проверяем также вложения ZIP.</p></div>
+<div class="pair"><button data-run="file" class="white"><i data-icon="file"></i>Выбрать файлы</button><button data-run="folder" class="ghost"><i data-icon="folder"></i>Папка</button></div>
+</div>
+<div class="rightpane">
+<button class="row" data-run="drivers"><i data-icon="shield"></i><span>Проверка драйверов<small>Vigil · SHA-256 и правила YARA-X</small></span><i data-icon="arrow"></i></button>
+<div class="eyebrow" style="margin-top:24px">Microsoft Defender</div>
+<button class="row" data-run="quick"><i data-icon="bolt"></i><span>Быстрая проверка<small>Основные области риска</small></span><i data-icon="arrow"></i></button>
+<button class="row" data-run="full"><i data-icon="drive"></i><span>Полная проверка<small>Все доступные диски</small></span><i data-icon="arrow"></i></button>
+<button class="row" data-run="deep"><i data-icon="file"></i><span>Проверить файл<small>Без лимита Vigil в 64 МиБ</small></span><i data-icon="arrow"></i></button>
+<button class="row" id="watchLine"><i data-icon="download"></i><span>Контроль загрузок Vigil<small>Новые файлы, пока открыто окно</small></span><span class="switch" id="watch" role="switch" aria-label="Контроль загрузок" aria-checked="false"></span></button>
+</div>
+</section>
+<section class="page" id="log" hidden>
+<div class="loghead"><h2>Журнал</h2><button class="ghost" id="export"><i data-icon="download"></i>Экспорт JSON</button></div>
+<div class="tabs" role="group" aria-label="Фильтр журнала"><button data-filter="all" aria-pressed="true">Все</button><button data-filter="attention" aria-pressed="false">Требуют внимания</button><button data-filter="watch" aria-pressed="false">Загрузки</button></div>
+<div id="entries"></div>
+</section>
+</main>
+<footer><span><span class="tinyV"></span> VIGIL <em>/</em> 0.1.0</span><button id="engines">YARA-X <em>+</em> AMSI</button></footer>
+</div>
+<dialog id="panel" aria-labelledby="modalHead"><div class="modalTop"><strong id="modalHead"></strong><button class="round" id="close" title="Закрыть" aria-label="Закрыть"><i data-icon="close"></i></button></div><div id="body"></div><div class="pair" id="buttons"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<div id="dropLayer" hidden>Отпустите для проверки</div>
+<script>{{field.js}}</script>
+<script>{{app.js}}</script>
+</body></html>

@@ -1,0 +1,15 @@
+.build/
+dist/
+artifacts/
+*.user
+.vs/
+.vscode/
+*.log
+*.tmp
+rules/local.sha256
+*.pdb
+*.zip
+*.exe
+*.dll
+*.pfx
+.env
