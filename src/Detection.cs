@@ -83,7 +83,7 @@ namespace Vigil
         readonly HashSet<string> malicious = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> vulnerable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly Yara yara;
-        readonly Amsi amsi;
+        readonly HashSet<string> custom = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly SHA256 sha = SHA256.Create();
         readonly Report report;
         readonly CancellationToken token;
@@ -93,31 +93,55 @@ namespace Vigil
             foreach (var name in new[]{"samples_malicious.sha256","samples_vulnerable.sha256","local.sha256"}) {
                 var file=Path.Combine(DirectoryPath,name);
                 if (name=="local.sha256" && !File.Exists(file)) continue;
-                var db=name=="samples_vulnerable.sha256" ? vulnerable : malicious;
+                var db=name=="samples_vulnerable.sha256" ? vulnerable : name=="local.sha256" ? custom : malicious;
                 foreach(string raw in File.ReadLines(file)) {
                     string line=raw.Trim();
                     if (line.Length==0 || line.StartsWith("#")) continue;
                     if (line.Length!=64 || !line.All(Uri.IsHexDigit)) throw new InvalidDataException("Ошибочная строка в " + name);
                     db.Add(line);
                 }
-                if (db.Count == 0) throw new InvalidDataException("База хешей пуста: " + name);
+                if (db!=custom && db.Count == 0) throw new InvalidDataException("База хешей пуста: " + name);
             }
             yara=new Yara(DirectoryPath);
-            r.rules=yara.Count; r.hashes=malicious.Count+vulnerable.Count;
-            try {
-                amsi = new Amsi();
-                // Some systems can create a context even without a working antimalware provider.
-                var probe=Encoding.UTF8.GetBytes("Vigil provider readiness check");
-                amsi.Scan(probe,probe.Length,"vigil-readiness.txt");
-                r.amsi=true;
-            } catch (Exception ex) {
-                if(amsi!=null) amsi.Dispose();
-                amsi=null;
-                r.note="AMSI недоступен. Работают локальные правила и хеши. " + ex.Message;
-                r.state="warning";
-            }
+            r.rules=yara.Count; r.known=malicious.Count; r.vulnerable=vulnerable.Count; r.custom=custom.Count;
+            r.hashes=r.known+r.vulnerable+r.custom;
         }
-        public void Dispose() { if (amsi!=null) amsi.Dispose(); yara.Dispose(); sha.Dispose(); }
+        public void Dispose() { yara.Dispose(); sha.Dispose(); }
+
+        void MatchDigest(byte[] hash,string path,bool single)
+        {
+            string digest=BitConverter.ToString(hash).Replace("-","").ToLowerInvariant();
+            if(single) report.hash=digest;
+            if(malicious.Contains(digest))
+                report.Add(path,"threat","Точное совпадение с хешем вредоносного драйвера из LOLDrivers.","LOLDrivers/malicious",digest);
+            if(custom.Contains(digest))
+                report.Add(path,"threat","Совпадение с вашим списком local.sha256. Проверьте происхождение записи.","local.sha256",digest);
+            if(vulnerable.Contains(digest))
+                report.Add(path,"warning","Уязвимый драйвер по данным LOLDrivers. Проверьте обновления производителя.","LOLDrivers/vulnerable",digest);
+        }
+
+        public void HashStream(Stream input,string path,bool single)
+        {
+            // Hash all bytes even when content inspection would exceed our in-memory limit.
+            var buffer=new byte[262144];
+            try {
+                sha.Initialize();
+                long total=0;
+                for(;;) {
+                    token.ThrowIfCancellationRequested();
+                    int n=input.Read(buffer,0,buffer.Length);
+                    if(n==0) break;
+                    sha.TransformBlock(buffer,0,n,null,0);
+                    total+=n;
+                }
+                if(total!=input.Length) throw new EndOfStreamException();
+                sha.TransformFinalBlock(buffer,0,0);
+                MatchDigest(sha.Hash,path,single);
+                report.hashOnly++;
+                report.bytes+=total;
+                report.Add(path,"skip","Больше 64 МиБ. Сверен только SHA-256, анализ содержимого и вложений пропущен.","size");
+            } finally { sha.Initialize(); Array.Clear(buffer,0,buffer.Length); }
+        }
 
         // Limits are shared by all descendants of one top-level archive.
         sealed class Budget { public int entries=512; public long bytes=128L*1024*1024; }
@@ -165,20 +189,28 @@ namespace Vigil
             if(pos!=end) throw new InvalidDataException();
             return checksums;
         }
+        static string Explain(string rule)
+        {
+            string reason;
+            switch(rule) {
+                case "Vigil_Ransom_Demand": reason="Текст похож на требование выкупа за расшифровку файлов."; break;
+                case "Vigil_Office_AutoStart_Network": reason="Встречаются признаки автозапуска макроса и обращения к системным объектам."; break;
+                case "Vigil_Script_Staged_Content": reason="В сценарии есть признаки сетевого запроса, сохранения данных и вызова оболочки."; break;
+                case "Vigil_PE_Wallet_And_Browser_Data": reason="В программе встречаются имена хранилищ браузера и криптокошельков."; break;
+                case "Vigil_PDF_Interactive_Embedded": reason="В PDF есть признаки сценария, действия при открытии и запуска либо вложения."; break;
+                case "Vigil_Archive_External_Template": reason="Документ содержит ссылку на внешний шаблон."; break;
+                case "Vigil_HTA_Network_Shell": reason="В HTA обнаружены признаки сетевого обращения и использования оболочки."; break;
+                default: reason="Совпадение с дополнительным правилом."; break;
+            }
+            return reason+" (YARA-X · "+rule+")";
+        }
         void Inspect(byte[] data, int size, string path, bool single, int depth, Budget budget)
         {
             token.ThrowIfCancellationRequested();
-            string digest=BitConverter.ToString(sha.ComputeHash(data,0,size)).Replace("-","").ToLowerInvariant();
-            if (single) report.hash=digest;
-            if (malicious.Contains(digest)) report.Add(path,"threat","SHA-256 совпал с базой вредоносных файлов или локальным списком");
-            else if (vulnerable.Contains(digest)) report.Add(path,"warning","Уязвимый драйвер по данным LOLDrivers. Проверьте обновления производителя.");
+            MatchDigest(sha.ComputeHash(data,0,size),path,single);
             try {
-                foreach (string rule in yara.Scan(data,size)) report.Add(path,"warning","YARA-X · "+rule);
-            } catch (InvalidOperationException ex) { report.Add(path,"skip",ex.Message); }
-            if (amsi!=null) {
-                try { Scanner.Interpret(amsi.Scan(data,size,path),path,report); }
-                catch (InvalidOperationException ex) { report.Add(path,"skip",ex.Message); }
-            }
+                foreach (string rule in yara.Scan(data,size)) report.Add(path,"warning",Explain(rule),"YARA-X");
+            } catch (InvalidOperationException ex) { report.Add(path,"skip",ex.Message,"YARA-X"); }
             report.scanned++; report.bytes+=size;
             if (depth>0) report.members++;
             if (size<4 || data[0]!=80 || data[1]!=75 || !((data[2]==3 && data[3]==4) || (data[2]==5 && data[3]==6))) return;

@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $build = Join-Path $PSScriptRoot '.build'
-$out = Join-Path $PSScriptRoot 'dist'
+$out = Join-Path $PSScriptRoot 'dist/0.2.0'
 foreach($dir in @($build,$out,'artifacts')) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
 function Get-PinnedPackage([string]$name,[string]$url,[string]$sha) {
     $file = Join-Path $build "$name.zip"
@@ -20,7 +20,7 @@ Copy-Item "$yx\yara_x_capi.dll" $out -Force
 New-Item -ItemType Directory -Force -Path "$out\rules" | Out-Null
 Copy-Item -LiteralPath 'rules\vigil.yar','rules\samples_malicious.sha256','rules\samples_vulnerable.sha256','rules\LOLDrivers-LICENSE.txt' -Destination "$out\rules" -Force
 Copy-Item docs\YARA-X-LICENSE.txt $out -Force
-$common=@('/nologo','/optimize+','/platform:x64','/codepage:65001','/r:System.Management.dll','/r:System.Web.Extensions.dll','/r:System.Security.dll','/r:System.IO.Compression.dll','src\Engine.cs','src\Detection.cs')
+$common=@('/nologo','/optimize+','/platform:x64','/codepage:65001','/r:System.Web.Extensions.dll','/r:System.Security.dll','/r:System.IO.Compression.dll','src\Engine.cs','src\Detection.cs')
 function Invoke-VigilCompiler {
     & $compiler /utf8output @args @common
     if($LASTEXITCODE -ne 0) { throw "Compiler failed ($LASTEXITCODE)" }

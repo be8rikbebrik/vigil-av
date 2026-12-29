@@ -25,8 +25,8 @@
 <section id="home" class="page">
 <div class="hero">
 <div class="copy">
-<div class="eyebrow"><i data-icon="activity"></i> Microsoft Defender</div>
-<h1 id="headline" aria-live="polite">Проверка<br>статуса</h1>
+<div class="eyebrow"><i data-icon="activity"></i> Локальный анализ</div>
+<h1 id="headline" aria-live="polite">Запуск<br>сканера</h1>
 <p id="alertText" hidden></p>
 <div class="actions">
 <div class="goo"><span></span><span></span></div>
@@ -37,28 +37,27 @@
 <div class="visual" aria-hidden="true">
 <div class="grid"></div><canvas id="field"></canvas>
 <div class="cross a"></div><div class="cross b"></div><div class="cross c"></div><div class="cross d"></div>
-<div class="meter"><span id="signal"></span><span id="live">DEFENDER</span></div>
+<div class="meter"><span id="signal"></span><span id="live">LOCAL</span></div>
 </div>
 </div>
 <div class="telemetry">
-<button id="threats"><span class="label"><i data-icon="bug"></i>Активные угрозы</span><strong id="active">—</strong><i class="corner" data-icon="arrow"></i></button>
-<button id="lastScan"><span class="label"><i data-icon="history"></i>Последняя проверка</span><strong id="last">—</strong><i class="corner" data-icon="arrow"></i></button>
-<button id="definitions"><span class="label"><i data-icon="database"></i>Базы Defender</span><strong id="fresh">—</strong><i class="corner" data-icon="arrow"></i></button>
+<button id="hashes"><span class="label"><i data-icon="database"></i>Хеши SHA-256</span><strong id="active">—</strong><i class="corner" data-icon="arrow"></i></button>
+<button id="lastScan"><span class="label"><i data-icon="history"></i>Последний отчёт</span><strong id="last">—</strong><i class="corner" data-icon="arrow"></i></button>
+<button id="downloads"><span class="label"><i data-icon="download"></i>Контроль загрузок</span><strong id="fresh">—</strong><i class="corner" data-icon="arrow"></i></button>
 </div>
 </section>
 <section class="page secondary" id="scan" hidden>
 <div class="leftpane">
 <div class="eyebrow"><i data-icon="scan"></i> Vigil Engine</div>
 <h2>Сканер</h2>
-<div id="dropzone"><i data-icon="inbox"></i><b>Перетащите файлы сюда</b><p>До 64 МиБ на файл. Проверяем также вложения ZIP.</p></div>
+<div id="dropzone"><i data-icon="inbox"></i><b>Перетащите файлы сюда</b><p>Файлы и вложения ZIP. Для файлов больше 64 МиБ сверяем только SHA-256.</p></div>
 <div class="pair"><button data-run="file" class="white"><i data-icon="file"></i>Выбрать файлы</button><button data-run="folder" class="ghost"><i data-icon="folder"></i>Папка</button></div>
 </div>
 <div class="rightpane">
-<button class="row" data-run="drivers"><i data-icon="shield"></i><span>Проверка драйверов<small>Vigil · SHA-256 и правила YARA-X</small></span><i data-icon="arrow"></i></button>
-<div class="eyebrow" style="margin-top:24px">Microsoft Defender</div>
-<button class="row" data-run="quick"><i data-icon="bolt"></i><span>Быстрая проверка<small>Основные области риска</small></span><i data-icon="arrow"></i></button>
-<button class="row" data-run="full"><i data-icon="drive"></i><span>Полная проверка<small>Все доступные диски</small></span><i data-icon="arrow"></i></button>
-<button class="row" data-run="deep"><i data-icon="file"></i><span>Проверить файл<small>Без лимита Vigil в 64 МиБ</small></span><i data-icon="arrow"></i></button>
+<div class="eyebrow">Область проверки</div>
+<button class="row" data-run="quick"><i data-icon="bolt"></i><span>Быстрая проверка<small>Загрузки и папки автозагрузки</small></span><i data-icon="arrow"></i></button>
+<button class="row" data-run="full"><i data-icon="drive"></i><span>Проверка дисков<small>Доступные локальные диски</small></span><i data-icon="arrow"></i></button>
+<button class="row" data-run="drivers"><i data-icon="shield"></i><span>Проверка драйверов<small>Файлы .sys в системной папке</small></span><i data-icon="arrow"></i></button>
 <button class="row" id="watchLine"><i data-icon="download"></i><span>Контроль загрузок Vigil<small>Новые файлы, пока открыто окно</small></span><span class="switch" id="watch" role="switch" aria-label="Контроль загрузок" aria-checked="false"></span></button>
 </div>
 </section>
@@ -68,7 +67,7 @@
 <div id="entries"></div>
 </section>
 </main>
-<footer><span><span class="tinyV"></span> VIGIL <em>/</em> 0.1.0</span><button id="engines">YARA-X <em>+</em> AMSI</button></footer>
+<footer><span><span class="tinyV"></span> VIGIL <em>/</em> 0.2.0</span><button id="engines">YARA-X <em>+</em> SHA-256</button></footer>
 </div>
 <dialog id="panel" aria-labelledby="modalHead"><div class="modalTop"><strong id="modalHead"></strong><button class="round" id="close" title="Закрыть" aria-label="Закрыть"><i data-icon="close"></i></button></div><div id="body"></div><div class="pair" id="buttons"></div></dialog>
 <div id="toast" role="status" hidden></div>

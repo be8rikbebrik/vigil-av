@@ -7,14 +7,14 @@ $required=@(
     'Manrope-LICENSE.txt','YARA-X-LICENSE.txt','WebView2-LICENSE.txt','WebView2-NOTICE.txt',
     'rules/vigil.yar','rules/samples_malicious.sha256','rules/samples_vulnerable.sha256','rules/LOLDrivers-LICENSE.txt'
 )
-$archiveName='Vigil-0.1.0-win-x64.zip'
+$archiveName='Vigil-0.2.0-win-x64.zip'
 $archivePath=Join-Path $PSScriptRoot "artifacts/$archiveName"
 $out=[IO.File]::Open($archivePath,[IO.FileMode]::Create)
 try {
     $z=[IO.Compression.ZipArchive]::new($out,[IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach($file in $required){
-            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z,"$PSScriptRoot/dist/$file","Vigil/$file") | Out-Null
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z,"$PSScriptRoot/dist/0.2.0/$file","Vigil/$file") | Out-Null
         }
         foreach($file in @('README.md','SECURITY.md','THIRD_PARTY.md','LICENSE')) {
             if(Test-Path -LiteralPath $file) {

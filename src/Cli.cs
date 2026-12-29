@@ -23,7 +23,7 @@ namespace Vigil
                     Console.WriteLine(new JavaScriptSerializer {MaxJsonLength=16777216}.Serialize(report));
                     if (report.threats>0) return 2;
                     if (cts.IsCancellationRequested) return 130;
-                    if (report.state=="error" || report.skipped>0 || !report.amsi || report.scanned==0) return 3;
+                    if (report.state=="error" || report.skipped>0 || report.scanned==0) return 3;
                     return report.warnings>0 ? 1 : 0;
                 } catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 3; }
             }

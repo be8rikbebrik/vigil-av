@@ -16,6 +16,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check that the scanner uses local sources only
+        shell: pwsh
+        run: |
+          $matchesFound = Get-ChildItem src,ui -Recurse -Include *.cs,*.js,*.html | Select-String 'AMSI|MpCmdRun|WindowsDefender|MSFT_Mp|Microsoft Defender|Get-MpComputerStatus'
+          if ($matchesFound) { throw 'Unexpected platform antivirus dependency' }
       - name: Build desktop and CLI, run tests
         shell: pwsh
         run: ./build.ps1 -Test
@@ -23,12 +28,11 @@ jobs:
         shell: pwsh
         run: |
           'Vigil CI plain text' | Set-Content .build/smoke.txt
-          $json = & ./dist/vigil-cli.exe scan .build/smoke.txt
+          $json = & ./dist/0.2.0/vigil-cli.exe scan .build/smoke.txt
           $status = $LASTEXITCODE
           $report = $json | ConvertFrom-Json
           if ($report.scanned -ne 1 -or $report.threats -ne 0 -or $report.rules -lt 7) { throw 'Unexpected scan report' }
-          if ($status -eq 3 -and !$report.amsi) { Write-Warning 'No AMSI provider on this runner' }
-          elseif ($status -ne 0) { throw "Scan exit $status" }
+          if ($status -ne 0) { throw "Scan exit $status" }
           exit 0
       - name: Package
         shell: pwsh

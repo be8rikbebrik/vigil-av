@@ -15,4 +15,4 @@ Credit goes to the LOLDrivers authors and contributors. See [Apache License 2.0]
 - [Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50). The SDK's license and notice ship with the binaries. The Edge WebView2 Runtime is a separate system prerequisite.
 - [Manrope](https://github.com/sharanda/manrope), Latin and Cyrillic variable WOFF2 subsets from [Fontsource 6.0.0](https://www.npmjs.com/package/@fontsource-variable/manrope/v/6.0.0), [SIL Open Font License 1.1](ui/fonts/Manrope-LICENSE.txt).
 
-The package does not include Windows, Microsoft Defender or a third-party antimalware service.
+No system antivirus service is bundled or required by the scanner.

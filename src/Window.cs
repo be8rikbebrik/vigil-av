@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -14,7 +13,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Web.WebView2.Core;
 
 [assembly: AssemblyTitle("Vigil")]
-[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
 namespace Vigil
 {
     internal partial class Window : Form
@@ -29,15 +28,14 @@ namespace Vigil
         readonly WebView2 web=new WebView2();
         readonly JavaScriptSerializer json=new JavaScriptSerializer {MaxJsonLength=16777216};
         readonly string data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VigilAV");
-        string Log { get { return Path.Combine(data,"journal.bin"); } }
+        string Log { get { return Path.Combine(data,"journal-local.bin"); } }
         List<Report> history=new List<Report>();
-        bool loading, storeOK=true, closing, busy, cancelling;
-        string job;
+        bool storeOK=true, closing, busy;
         CancellationTokenSource cancel;
         DownloadMonitor monitor;
         public Window()
         {
-            Text="Vigil";
+            Text="Vigil 0.2.0";
             Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             StartPosition=FormStartPosition.CenterScreen;
             BackColor=Color.Black;
@@ -54,14 +52,14 @@ namespace Vigil
             DwmSetWindowAttribute(Handle,35,ref black,4);
 #if PREVIEW
             data=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview-data");
-            Detection.DirectoryPath=Path.GetFullPath(Path.Combine(data,@"..\..\dist\rules"));
+            Detection.DirectoryPath=Path.GetFullPath(Path.Combine(data,@"..\..\dist\0.2.0\rules"));
             ShowInTaskbar=false;
             StartPosition=FormStartPosition.Manual;
             Location=new Point(-16000,-16000);
 #endif
             Shown+=Initialize;
             FormClosing+=(o,e)=>{
-                if (busy && MessageBox.Show(this,"Локальная проверка прервётся. Задание Defender может продолжиться в Windows. Выйти?","Vigil",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) { e.Cancel=true; return; }
+                if (busy && MessageBox.Show(this,"Проверка Vigil прервётся. Выйти?","Vigil",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) { e.Cancel=true; return; }
                 closing=true;
                 if(cancel!=null) cancel.Cancel();
                 if(monitor!=null) monitor.Dispose();
@@ -112,13 +110,6 @@ namespace Vigil
                 web.CoreWebView2.PostWebMessageAsJson(json.Serialize(new {type=type, data=value}));
         }
         void Notify(string msg) { Send("notice",msg); }
-        async Task RefreshData()
-        {
-            if(loading) return;
-            loading=true;
-            try { Send("status",await Task.Run(()=>Status.Read())); }
-            finally { loading=false; }
-        }
         async Task CheckEngine()
         {
             try {
@@ -157,12 +148,12 @@ namespace Vigil
         }
         void Start(string kind)
         {
-            busy=true; job=kind; cancelling=false;
+            busy=true;
             Send("start",kind);
         }
         void End()
         {
-            busy=false; job=null;
+            busy=false;
             if(cancel!=null) { cancel.Dispose(); cancel=null; }
         }
         async Task Local(string[] paths,string kind)
@@ -178,33 +169,6 @@ namespace Vigil
             } finally { End(); }
             Remember(r);
         }
-        async Task SystemJob(string kind,string target)
-        {
-            Start(kind);
-            var sw=Stopwatch.StartNew();
-            var r=new Report{kind=kind,target=target??"Microsoft Defender"};
-            try {
-                int code=await Task.Run(()=>Defender.Run(kind,target));
-                if(cancelling) { r.state="cancel"; r.note="Отправлен запрос остановки. Итог уточните в журнале Windows."; }
-                else if(code!=0) { r.state="error"; r.note=Defender.Error(code); }
-                else r.note=kind=="update" ? "Defender завершил проверку обновлений." :
-                    "Defender завершил проверку. Угроз не найдено или они обработаны автоматически. Подробности доступны в журнале Windows.";
-            } catch(Exception e) { r.state="error"; r.note=e.Message; }
-            finally { End(); }
-            r.Finish(sw);
-            Remember(r);
-            await RefreshData();
-        }
-        async Task CancelJob()
-        {
-            if(!busy || cancelling) return;
-            if(cancel!=null) { cancel.Cancel(); return; }
-            if(job!="quick" && job!="full") return;
-            cancelling=true;
-            if(await Task.Run(()=>Defender.Run("cancel"))!=0 && busy) {
-                cancelling=false; Notify("Defender не подтвердил остановку. Проверьте состояние в Windows.");
-            }
-        }
         async void Message(object sender,CoreWebView2WebMessageReceivedEventArgs e)
         {
             if(closing || e.Source!="about:blank") return;
@@ -214,7 +178,7 @@ namespace Vigil
                     case "ready":
                         Send("history",history);
                         if(!storeOK) Notify("Не удалось прочитать локальный журнал. Исходный файл сохранён.");
-                        await Task.WhenAll(RefreshData(),CheckEngine());
+                        await CheckEngine();
 #if PREVIEW
                         await Preview();
 #endif
@@ -222,11 +186,9 @@ namespace Vigil
 #if PREVIEW
                     default: return;
 #else
-                    case "refresh": await RefreshData(); return;
-                    case "health": Process.Start(new ProcessStartInfo("windowsdefender://threat/"){UseShellExecute=true}); return;
-                    case "quarantine": Process.Start(new ProcessStartInfo("windowsdefender://history/"){UseShellExecute=true}); return;
+                    case "reload": await CheckEngine(); return;
                     case "watch": ToggleWatch(); return;
-                    case "cancel": await CancelJob(); return;
+                    case "cancel": if(cancel!=null) cancel.Cancel(); return;
                     case "export":
                         using(var save=new SaveFileDialog { Filter="Отчёт JSON|*.json",FileName="vigil-report.json",OverwritePrompt=true,AddExtension=true }) {
                             if(save.ShowDialog(this)==DialogResult.OK) {
@@ -237,18 +199,29 @@ namespace Vigil
                 }
                 if(busy) { Notify("Дождитесь окончания текущей проверки."); return; }
                 switch(cmd) {
-                    case "quick": case "full": case "update": await SystemJob(cmd,null); break;
+                    case "quick":
+                        var folders=new[]{DownloadMonitor.Downloads(),
+                            Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+                            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup)}
+                            .Where(x=>!String.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                        await Local(folders,cmd);
+                        break;
+                    case "full":
+                        var roots=DriveInfo.GetDrives().Where(d=>d.DriveType==DriveType.Fixed && d.IsReady)
+                            .Select(d=>d.RootDirectory.FullName).ToArray();
+                        if(roots.Length==0) Notify("Нет доступных локальных дисков.");
+                        else await Local(roots,cmd);
+                        break;
                     case "drivers":
                         var drivers=Path.Combine(Environment.SystemDirectory,"drivers");
                         var sys=await Task.Run(()=>Directory.GetFiles(drivers,"*.sys",SearchOption.TopDirectoryOnly));
                         if(sys.Length==0) Notify("Нет доступных файлов драйверов.");
                         else if(!busy) await Local(sys,"drivers");
                         break;
-                    case "file": case "deep":
-                        using(var open=new OpenFileDialog{Title="Выберите файлы",Multiselect=cmd=="file",DereferenceLinks=false,RestoreDirectory=true}) {
+                    case "file":
+                        using(var open=new OpenFileDialog{Title="Выберите файлы",Multiselect=true,DereferenceLinks=false,RestoreDirectory=true}) {
                             if(open.ShowDialog(this)!=DialogResult.OK) return;
-                            if(cmd=="deep") await SystemJob(cmd,open.FileName);
-                            else await Local(open.FileNames,"file");
+                            await Local(open.FileNames,"file");
                         } break;
                     case "folder":
                         using(var choose=new FolderBrowserDialog{Description="Выберите папку для проверки Vigil",ShowNewFolderButton=false}) {

@@ -23,10 +23,9 @@ const svg={
 };
 const art=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+svg[k]+'"/></svg>';
 $$('[data-icon]').forEach(n=>n.innerHTML=art(n.dataset.icon));
-const names={file:'Проверка файлов',drivers:'Проверка драйверов',folder:'Проверка папки',quick:'Быстрая проверка',full:'Полная проверка',deep:'Файл в Defender',watch:'Контроль загрузок',update:'Обновление баз'};
-const labels={ok:'Завершено',cancel:'Остановлено',warning:'Требует внимания',error:'Ошибка',threat:'Обнаружена угроза'};
-const local=r=>['file','folder','watch','drivers'].includes(r.kind);
-let st={},engine={},logs=[],filter='all',page='home',job='',started=0,progress=null,watching=false,timer,toastTimer,modal='',pending=0;
+const names={file:'Проверка файлов',drivers:'Проверка драйверов',folder:'Проверка папки',quick:'Быстрая проверка',full:'Проверка дисков',watch:'Контроль загрузок'};
+const labels={ok:'Совпадений нет',cancel:'Остановлено',partial:'Неполная проверка',warning:'Есть предупреждения',error:'Ошибка',threat:'Совпадение по хешу'};
+let engine={},logs=[],filter='all',page='home',job='',started=0,progress=null,watching=false,timer,toastTimer,modal='';
 function add(parent,tag,text,cls){
  const n=document.createElement(tag); if(text!=null)n.textContent=text; if(cls)n.className=cls;parent.append(n);return n;
 }
@@ -50,28 +49,24 @@ function matrix(value){
  }));
  $('#active').innerHTML='<svg class="matrix" role="img" aria-label="'+value+'" viewBox="0 0 '+(digits.length*6-1)+' 7">'+circles+'</svg>';
 }
-function lastDate(){return [st.full,st.quick].filter(Boolean).map(d=>new Date(d)).sort((a,b)=>b-a)[0]}
 function refresh(){
- const threat=st.active>0,unknown=st.enabled==null||st.live==null,ok=st.enabled&&st.live;
- const accent=threat?'#ff6464':unknown?'#aaa':ok?'#adff70':'#ffb95d';
+ const r=logs[0], failed=!!engine.error, ready=!!engine.rules;
+ const attention=r&&(r.threats||r.warnings||r.skipped||r.state==='error');
+ const accent=failed||r?.threats?'#ff6464':attention?'#ffbd73':ready?'#adff70':'#888';
  document.documentElement.style.setProperty('--accent',accent);
- $('#headline').innerHTML=threat?'Есть<br>угрозы':unknown?'Статус<br>неизвестен':ok?'Защита<br>активна':'Защита<br>отключена';
- $('#headline').classList.toggle('small',!ok);
- $('#live').textContent=ok?'REALTIME':unknown?'UNKNOWN':'OFFLINE';
- $('#primary span').textContent=job?'Ход проверки':threat?'Открыть угрозы':'Проверить файлы';
- if(st.active!=null)matrix(st.active);else $('#active').textContent='—';
- $('#active').style.color=threat?accent:'';
- const date=lastDate();
- let last='Нет данных';
- if(date){
-  const before=new Date();before.setDate(before.getDate()-1);
-  const day=date.toDateString()===new Date().toDateString()?'Сегодня':date.toDateString()===before.toDateString()?'Вчера':date.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'});
-  last=day+', '+date.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
- }
- $('#last').textContent=last;
- $('#fresh').textContent=st.stale===false?'Актуальны':st.stale===true?'Устарели':'Нет данных';
- $('#fresh').style.setProperty('--status',st.stale===false?'var(--green)':st.stale===true?'#ffb95d':'#777');
- $('#engines').textContent=engine.error?'Ошибка движка':engine.amsi?'YARA-X  +  AMSI':engine.rules?'YARA-X  /  без AMSI':'Движок Vigil';
+ let title=failed?'Ошибка<br>движка':!ready?'Запуск<br>сканера':job?'Идёт<br>проверка':
+    r?.threats?'Есть<br>совпадения':r?.warnings?'Есть<br>находки':r?.skipped?'Есть<br>пропуски':
+    r?.state==='error'?'Ошибка<br>проверки':'Сканер<br>готов';
+ if($('#headline').innerHTML!==title) $('#headline').innerHTML=title;
+ $('#headline').classList.toggle('small',title.includes('совпадения')||title.includes('пропуски')||title.includes('проверк'));
+ $('#live').textContent=failed?'ERROR':job?'SCANNING':watching?'WATCH':'LOCAL';
+ $('#primary span').textContent=job?'Ход проверки':failed?'Проверить движок':attention?'Открыть отчёт':'Проверить файлы';
+ $('#primary').disabled=!ready&&!failed;
+ if(ready)matrix(engine.hashes);else $('#active').textContent='—';
+ $('#last').textContent=r?stamp(r.time):'Проверок нет';
+ $('#fresh').textContent=watching?'Включён':'Выключен';
+ $('#fresh').style.setProperty('--status',watching?'var(--green)':'#777');
+ $('#engines').textContent=failed?'Ошибка движка':'YARA-X  +  SHA-256';
 }
 function slide(){
  const b=$('nav [aria-current]');$('#slider').style.width=b.offsetWidth+'px';$('#slider').style.transform='translateX('+b.offsetLeft+'px)'
@@ -97,35 +92,35 @@ function openPanel(title,type='info'){
 function info(k,v){const n=add(body,'div',null,'info');add(n,'span',k);add(n,'b',v??'Нет данных')}
 function note(s){return add(body,'p',s)}
 function action(label,fn,secondary=false){const b=add(buttons,'button',label,secondary?'ghost':'white');b.onclick=()=>{panel.close();fn()};return b}
-function flag(v){return v==null?'Нет данных':v?'Вкл.':'Выкл.'}
 function settings(){
- openPanel('Настройки');
- info('Защита в реальном времени',flag(st.live));info('Анализ поведения',flag(st.behavior));info('Проверка загрузок Windows',flag(st.downloads));info('Защита от изменений',flag(st.tamper));
- info('Контроль загрузок Vigil',watching?'Вкл.':'Выкл.');
- note('Vigil наблюдает за новыми и изменёнными файлами в корне «Загрузок» только до закрытия приложения. Системные параметры меняются в Windows.');
- action(watching?'Остановить контроль':'Следить за загрузками',()=>send('watch'));action('Защита Windows',()=>send('health'),true);
+ openPanel('Контроль загрузок');
+ info('Наблюдение',watching?'Включено':'Выключено');
+ note('Vigil проверяет новые и изменённые файлы в корне папки «Загрузки», пока открыто приложение. Уже скачанные файлы можно проверить через быструю проверку.');
+ note('Наблюдение не блокирует открытие файлов. Результаты сохраняются в журнале.');
+ action(watching?'Остановить контроль':'Следить за загрузками',()=>send('watch'));
+ action('Быстрая проверка',()=>launch('quick'),true);
 }
 function engines(){
  openPanel('Движок Vigil');
  if(engine.error)note(engine.error);
- info('Правила YARA-X',engine.rules);info('Хеши SHA-256',engine.hashes);info('Провайдер AMSI',engine.amsi?'Инициализирован':'Нет данных');
- note('Правила, имена файлов и известные уязвимые драйверы дают предупреждения. Совпадение с вредоносным хешем или обнаружение антивирусом отмечается как угроза.');
- note('Vigil не удаляет файлы. Лимит файла 64 МиБ, вложения ZIP до 16 МиБ. История последних 60 заданий шифруется для текущего пользователя Windows.');
- action('Перейти к сканеру',()=>go('scan'));
-}
-function threats(){
- openPanel('Активные угрозы');info('Microsoft Defender',st.active);
- for(const name of st.threats||[])note(visiblePath(name));
- note('Здесь показаны активные угрозы по данным Defender. Результаты локальных правил Vigil доступны в журнале.');
- action('Журнал Windows',()=>send('quarantine'));action('Журнал Vigil',()=>go('log'),true);
+ else {
+  info('Правила YARA-X',engine.rules);info('Хеши вредоносных драйверов',engine.known);
+  info('Хеши уязвимых драйверов',engine.vulnerable);info('Ваш список SHA-256',engine.custom);
+  note('Срабатывание правила или совпадение с уязвимой версией драйвера даёт предупреждение. В отчёте по точному совпадению можно сверить хеш и источник.');
+  note('Vigil не удаляет файлы. Журнал последних 60 проверок зашифрован для текущего пользователя.');
+ }
+ action('Перечитать базы',()=>send('reload'));action('К сканеру',()=>go('scan'),true);
 }
 function launch(kind){
  if(job){running();return}
+ if(engine.error){engines();return}
  if(kind==='file'||kind==='folder'){send(kind);return}
- if(kind==='drivers'){openPanel(names.drivers);note('Vigil проверит файлы .sys в системной папке драйверов Windows. Совпадения с уязвимыми версиями попадут в предупреждения.');action('Запустить',()=>send(kind));action('Отмена',()=>{},true);return}
- openPanel(names[kind]);note(kind==='full'?'Проверка дисков может занять несколько часов.':kind==='deep'?'Выберите один файл для проверки в Microsoft Defender.':'Defender проверит основные области риска.');
- note('Windows может автоматически изолировать или удалить обнаруженные угрозы согласно вашим системным настройкам.');
- action(kind==='deep'?'Выбрать файл':'Запустить',()=>send(kind));action('Отмена',()=>{},true);
+ openPanel(names[kind]);
+ note(({drivers:'Проверим файлы .sys в системной папке драйверов. Совпадения с уязвимыми версиями попадут в предупреждения.',
+  quick:'Проверим файлы в папке «Загрузки» и в папках автозагрузки пользователя и системы, включая вложенные каталоги.',
+  full:'Vigil прочитает доступные файлы на всех подключённых стационарных дисках. Это может занять несколько часов. Проверку можно остановить.'})[kind]);
+ note('Анализ выполняется локально. Для файлов больше 64 МиБ сверяем только SHA-256.');
+ action('Запустить',()=>send(kind));action('Отмена',()=>{},true);
 }
 function running(){
  if(!job)return;
@@ -133,43 +128,46 @@ function running(){
  add(body,'div',clock(Date.now()-started)).id='elapsed';add(body,'div',null,'busybar');
  note('Подготовка…').id='current';note('').id='filename';
  action('В фоне',()=>{});
- if(!['update','deep'].includes(job))action('Остановить',()=>{
-  if(['quick','full'].includes(job)){
-   openPanel('Остановить проверку?'); note('Запрос остановки относится к активным быстрым и полным проверкам Defender в системе.');
-   action('Остановить',()=>send('cancel'));action('Назад',running,true)
-  }else send('cancel')
- },true);
+ action('Остановить',()=>send('cancel'),true);
  updateRun();
 }
 function updateRun(){
  if(!job||!$('#elapsed'))return;
  $('#elapsed').textContent=clock(Date.now()-started);
- $('#current').textContent=progress?'Проверено '+progress.count+'   ·   Пропущено '+progress.skip:job==='update'?'Поиск обновлений…':job==='file'||job==='folder'||job==='drivers'?'Подготовка движка…':'Microsoft Defender выполняет проверку…';
+ $('#current').textContent=progress?'Проверено '+progress.count+'   ·   Пропущено '+progress.skip:'Подготовка движка…';
  $('#filename').textContent=progress?visiblePath(progress.path):'';
 }
 function result(r){
  openPanel(labels[r.state]||'Отчёт');
  note(names[r.kind]+' · '+stamp(r.time)+' · '+clock(r.elapsed));
  note(visiblePath(r.target));
- if(local(r)){
-  info('Проверено, включая вложения',r.scanned);info('Внутри ZIP',r.members);
-  info('Угрозы / предупреждения',r.threats+' / '+r.warnings);info('Пропуски / пустые файлы',r.skipped+' / '+r.empty);
-  if(r.hash)note('SHA-256 · '+r.hash);
-  if(r.state==='ok')note('В проверенном содержимом совпадений не найдено.');
-  if(r.threats||r.warnings)note('Не открывайте подозрительный объект до выяснения причин. Vigil не менял файлы.');
+ const priority={threat:0,warning:1,skip:2};
+ const items=[...r.details].sort((a,b)=>priority[a.level]-priority[b.level]);
+ function finding(f){
+  const level={threat:'Совпадение',warning:'Предупреждение',skip:'Пропуск'}[f.level];
+  const p=note((f.path===r.target?'':visiblePath(f.path)+' · ')+f.reason);
+  p.className='reason '+f.level;
+  p.setAttribute('aria-label',level+' · '+p.textContent);
+  if(f.digest&&f.digest!==r.hash)note('SHA-256 · '+f.digest).className='digest';
  }
+ if(items.length)finding(items[0]);
+ if(r.warnings&&!r.threats)note('Предупреждение само по себе не подтверждает заражение.');
+ if(r.threats)note('Проверьте источник совпадения. Vigil не менял файлы.');
  if(r.note)note(r.note);
- for(const f of r.details||[]){
-  const p=note(visiblePath(f.path)+' — '+f.reason);
-  p.style.color=f.level==='threat'?'#ff8383':f.level==='skip'?'#bcbcbc':'#ffce87';
- }
+ info('Проверено, включая вложения',r.scanned);
+ if(r.members)info('Внутри ZIP',r.members);
+ info('Совпадения / предупреждения',r.threats+' / '+r.warnings);
+ info('Пропуски / пустые файлы',r.skipped+' / '+r.empty);
+ if(r.hashOnly)info('Из пропусков сверено по хешу',r.hashOnly);
+ if(r.hash)note('SHA-256 · '+r.hash).className='digest';
+ if(r.state==='ok')note('В проверенном содержимом совпадений не найдено.');
+ items.slice(1).forEach(finding);
  if(r.threats+r.skipped+r.warnings>100)note('Показано до 100 записей.');
- if(!local(r)||r.state!=='ok')action('Защита Windows',()=>send('health'));
  action('К журналу',()=>go('log'),buttons.children.length>0);
 }
 function journal(){
  const list=$('#entries');list.replaceChildren();$('#export').disabled=!logs.length;
- const items=logs.filter(r=>filter==='all'||(filter==='watch'?r.kind==='watch':['error','threat','warning'].includes(r.state)));
+ const items=logs.filter(r=>filter==='all'||(filter==='watch'?r.kind==='watch':['error','threat','warning','partial'].includes(r.state)));
  if(!items.length){const box=add(list,'div',null,'empty');icon(box,'history');add(box,'p',filter==='all'?'Проверок Vigil пока нет':'Нет записей по этому фильтру');const btn=add(box,'button','Открыть сканер','ghost');btn.onclick=()=>go('scan')}
  for(const r of items){
   const row=add(list,'button',null,'row');
@@ -178,10 +176,17 @@ function journal(){
  }
 }
 $('#close').onclick=()=>panel.close();panel.onclose=()=>{if(!panel.open)modal=''};
-$('#options').onclick=settings;$('#engines').onclick=engines;$('#threats').onclick=threats;
-$('#lastScan').onclick=()=>{openPanel('Проверки Defender');info('Быстрая',stamp(st.quick));info('Полная',stamp(st.full));action('Журнал Vigil',()=>go('log'));action('Журнал Windows',()=>send('quarantine'),true)};
-$('#definitions').onclick=()=>{openPanel('Базы Defender');info('Версия',st.version);info('Обновлено',stamp(st.updated));info('Движок',st.engine);note('Обновление относится к Microsoft Defender. Хеши и правила Vigil поставляются с приложением.');action('Проверить обновления',()=>job?running():send('update'))};
-$('#primary').onclick=()=>job?running():st.active>0?threats():launch('file');
+$('#options').onclick=settings;$('#engines').onclick=engines;
+$('#hashes').onclick=engines;
+$('#lastScan').onclick=()=>logs[0]?result(logs[0]):go('scan');
+$('#downloads').onclick=settings;
+$('#primary').onclick=()=>{
+ const r=logs[0];
+ if(job)running();
+ else if(engine.error)engines();
+ else if(r&&(r.threats||r.warnings||r.skipped||r.state==='error'))result(r);
+ else launch('file');
+};
 $('#watchLine').onclick=()=>send('watch');
 $('#export').onclick=()=>{openPanel('Экспорт журнала');note('Файл JSON сохранится без шифрования. Он может содержать имена и пути к вашим файлам.');action('Выбрать место',()=>send('export'))};
 $$('[data-page]').forEach(n=>n.onclick=()=>go(n.dataset.page));
@@ -192,10 +197,9 @@ window.ondragleave=e=>{if(!e.relatedTarget)$('#dropLayer').hidden=true};
 window.ondrop=e=>{e.preventDefault();$('#dropLayer').hidden=true;if(!job&&!panel.open)window.chrome.webview.postMessageWithAdditionalObjects('drop',[...e.dataTransfer.files])};
 window.chrome.webview.addEventListener('message',({data:{type,data}})=>{
  switch(type){
-  case 'status':st=data;refresh();break;
-  case 'engine':engine=data;refresh();break;
-  case 'history':logs=data;if(page==='log')journal();break;
-  case 'watch':watching=data;$('#watch').setAttribute('aria-checked',String(data));notify(data?'Контроль загрузок включён до выхода':'Контроль загрузок выключен');break;
+  case 'engine':if(engine.rules||engine.error)notify(data.error?'Ошибка чтения баз':'Базы перечитаны');engine=data;refresh();break;
+  case 'history':logs=data;refresh();if(page==='log')journal();break;
+  case 'watch':watching=data;refresh();$('#watch').setAttribute('aria-checked',String(data));notify(data?'Контроль загрузок включён до выхода':'Контроль загрузок выключен');break;
   case 'start':job=data;started=Date.now();progress=null;refresh();running();timer=setInterval(updateRun,500);break;
   case 'progress':progress=data;updateRun();break;
   case 'result':clearInterval(timer);job='';refresh();result(data);break;
@@ -204,7 +208,5 @@ window.chrome.webview.addEventListener('message',({data:{type,data}})=>{
  }
 });
 new ResizeObserver(slide).observe($('nav'));slide();
-setInterval(()=>{if(!document.hidden)send('refresh')},45000);
-window.addEventListener('focus',()=>send('refresh'));
 send('ready');
 startField();
